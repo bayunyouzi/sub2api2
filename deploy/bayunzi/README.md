@@ -10,7 +10,9 @@
 2. 在仓库 Actions 查看 `CI`、`Security Scan` 和 `Publish main deployment`。
 3. 构建发布成功后，等待服务器下一次检查。测试与构建所花的时间另计。
 
-如果要更新上游开源项目，需要先把上游更新同步到这个仓库；上游仓库发生变化不会直接触发这台服务器更新。同步时保留 `.github/workflows/bayunzi-deploy.yml`、本目录和 CI 中的控制器测试。
+同步上游代码时，请保留 `.github/workflows/bayunzi-deploy.yml`、本目录和 CI 中的控制器测试。只有本仓库的 `main` 更新后，服务器才会检查新提交的部署包。
+
+Linux 部署脚本检查在 Ubuntu 上运行。涉及 Apple 容器脚本、环境模板或测试的改动会单独触发 `Apple container` 工作流，也可以手动运行该工作流。macOS 执行器排队或不可用时，Linux 部署仍可在 CI 和安全扫描通过后继续。
 
 ## 更新期间的行为
 

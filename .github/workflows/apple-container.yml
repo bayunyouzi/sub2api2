@@ -1,0 +1,29 @@
+name: Apple container
+
+on:
+  push:
+    paths:
+      - .github/workflows/apple-container.yml
+      - deploy/apple-container.sh
+      - deploy/.env.example
+      - deploy/tests/apple-container-test.sh
+      - deploy/tests/fixtures/**
+  pull_request:
+    paths:
+      - .github/workflows/apple-container.yml
+      - deploy/apple-container.sh
+      - deploy/.env.example
+      - deploy/tests/apple-container-test.sh
+      - deploy/tests/fixtures/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple-container:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Apple container lifecycle on macOS
+        run: /bin/bash deploy/tests/apple-container-test.sh
