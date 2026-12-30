@@ -28,6 +28,9 @@ SITE = Path('/etc/nginx/sites-available/zeabur-migration.conf')
 PUBLIC = Path('/var/www/youzi-web/youzi-ui/v1')
 HOST = 'ai.bayunzi.shop'
 STOCK = 'stock'
+# Two approved interfaces share the original 0.2.33 backend. Keep their
+# configuration IDs distinct so rollback restores the preceding custom UI.
+LAYOUT = 'layout-' + BASE
 BOOT_HASH = 'cf1cb35feae6a9016a7dec92575c178178c1d636ee4fe2537f9ba2f0d59b07c2'
 ORIGINAL = DATA / 'baseline.conf'
 STATE = DATA / 'state.json'
@@ -204,12 +207,24 @@ def stage(meta, files):
     write(DATA / (meta['revision']+'.json'), meta)
 
 
+def compatible(revision, sha):
+    return revision == STOCK or revision == sha or (revision == LAYOUT and sha == BASE)
+
+
+def desired(sha):
+    if sha == BASE and (DATA / (BASE+'.json')).exists():
+        return LAYOUT
+    return sha
+
+
 def config_for(revision):
     if revision == STOCK:
         return render(None), None
     if revision == BASE:
         b = baseline()
         return b, re.search(rb'<script type="module" crossorigin src="/youzi-ui/v1/([\w.-]+.js)"', b)[1].decode()
+    if revision == LAYOUT:
+        revision = BASE
     need(REV.fullmatch(revision), 'Bad deployment ID')
     meta = read(DATA / (revision+'.json'))
     validate(meta, revision)
@@ -233,7 +248,7 @@ def ensure_owned(state):
 def rollback_pending(sha):
     tx = read(PENDING)
     before = tx['before']
-    target = before['active'] if before['active'] == sha else STOCK
+    target = before['active'] if compatible(before['active'], sha) else STOCK
     need(digest(CONF.read_bytes()) in (before['config_sha256'], tx['planned'], digest(render(None))),
          'Unrecognized Nginx edit during recovery')
     for revision in dict.fromkeys((target, STOCK)):
@@ -253,7 +268,7 @@ def rollback_pending(sha):
 
 
 def switch(sha, target, state):
-    need(target in (STOCK, sha), 'Refusing a cross-version switch')
+    need(compatible(target, sha), 'Refusing a cross-version switch')
     ensure_owned(state)
     settings, entry = config_for(target)
     need(backend() == sha and not MAINTENANCE.exists(), 'Backend changed or in maintenance')
@@ -290,13 +305,14 @@ def enroll():
 
 
 def watch(sha, state):
-    if state['active'] not in (STOCK, sha):
+    if not compatible(state['active'], sha):
         switch(sha, STOCK, state)
     if state.get('hold'):
         return
-    if state['active'] == sha:
+    candidate = desired(sha)
+    if state['active'] == candidate:
         try:
-            _, entry = config_for(sha)
+            _, entry = config_for(candidate)
             check(entry)
         except Exception:
             state['failures'] = state.get('failures', 0)+1
@@ -310,8 +326,8 @@ def watch(sha, state):
             state['failures'] = 0
             write(STATE, state)
         return
-    if state.get('failed') == sha:
-        log('Candidate quarantined', sha)
+    if state.get('failed') == candidate:
+        log('Candidate quarantined', candidate)
         return
     if sha != BASE and not (DATA / (sha+'.json')).exists():
         bundle = download(sha)
@@ -319,7 +335,7 @@ def watch(sha, state):
             log('Awaiting tested UI for', sha, 'on stock UI')
             return
         stage(*bundle)
-    switch(sha, sha, state)
+    switch(sha, candidate, state)
 
 
 def control(cmd):
@@ -341,7 +357,7 @@ def control(cmd):
         state = read(STATE)
     ensure_owned(state)
     if cmd == 'check':
-        need(state['active'] in (STOCK,sha), 'Version mismatch')
+        need(compatible(state['active'], sha), 'Version mismatch')
         check(config_for(state['active'])[1])
         log('Origin checks passed', state['active'])
     elif cmd == 'prepare':
@@ -349,7 +365,7 @@ def control(cmd):
         switch(sha, STOCK, state)
     elif cmd in ('stock','rollback'):
         target = state.get('previous') if cmd == 'rollback' else STOCK
-        if target != sha:
+        if not compatible(target, sha):
             target = STOCK
         state['hold'] = True
         switch(sha, target, state)

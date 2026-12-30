@@ -77,6 +77,28 @@ class Controller(unittest.TestCase):
         self.assertEqual(ui.read(ui.STATE)['active'],'stock')
         self.assertTrue((ui.PUBLIC/'x0.js').exists())
 
+    def test_same_backend_layout_rollback_and_restore(self):
+        self.mock(ui,'backend',lambda:ui.BASE)
+        bootstrap = ui.baseline().replace(b"'<script x'", b"""'<script type="module" crossorigin src="/youzi-ui/v1/old.js"'""")
+        self.mock(ui,'baseline',lambda:bootstrap)
+        ui.CONF.write_bytes(bootstrap)
+        ui.write(ui.STATE,dict(active=ui.BASE,config_sha256=digest(bootstrap)))
+        self.assertEqual(ui.desired(ui.BASE),ui.BASE)
+        ui.stage(dict(self.m, revision=ui.BASE),self.f)
+        ui.control('sync')
+        self.assertEqual(ui.read(ui.STATE)['active'],ui.LAYOUT)
+        self.assertIn('x0.js',ui.CONF.read_text())
+        ui.control('check')
+        ui.control('rollback')
+        self.assertEqual(ui.CONF.read_bytes(),bootstrap)
+        ui.control('sync')
+        self.assertEqual(ui.read(ui.STATE)['active'],ui.BASE)
+        ui.control('resume')
+        self.assertEqual(ui.read(ui.STATE)['active'],ui.LAYOUT)
+        self.assertFalse(ui.compatible(ui.LAYOUT,S))
+        ui.control('prepare')
+        self.assertEqual(ui.read(ui.STATE)['active'],ui.STOCK)
+
     def test_bad_release_and_traversal(self):
         for blob,sha in [(self.blob+b'x',R),(self.blob,S)]:
             with self.assertRaises(ValueError): ui.archive_files(blob,self.m,sha)

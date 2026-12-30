@@ -1,23 +1,193 @@
-diff --git a/frontend/src/components/layout/AppLayout.vue b/frontend/src/components/layout/AppLayout.vue
-index 4c5b0c5de0e03d48662eca3dc376dacb16647ba3..0611002dbe7d22fbacde3c4ae5cd2e18b87c4049 100644
---- a/frontend/src/components/layout/AppLayout.vue
-+++ b/frontend/src/components/layout/AppLayout.vue
+diff --git a/frontend/src/components/common/DataTable.vue b/frontend/src/components/common/DataTable.vue
+index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..94cba7eb8b71493c5730788d6d1b3a0103a3faa6 100644
+--- a/frontend/src/components/common/DataTable.vue
++++ b/frontend/src/components/common/DataTable.vue
 @@ -1,5 +1,5 @@
  <template>
+-  <div v-if="!isDesktopViewport" class="space-y-3">
++  <div v-if="!renderDesktopTable" class="space-y-3">
+     <template v-if="loading">
+       <div v-for="i in 5" :key="i" class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
+         <div class="space-y-3">
+@@ -430,6 +430,7 @@ onUnmounted(() => {
+ })
+ 
+ interface Props {
++  listFields?: readonly string[]
+   columns: Column[]
+   data: any[]
+   loading?: boolean
+@@ -634,13 +635,15 @@ const resolveStableRowKey = (row: any): string | number | undefined => {
+ 
+ const resolveRowKey = (row: any, index: number) => resolveStableRowKey(row) ?? index
+ 
+-const dataColumns = computed(() => props.columns.filter((column) => column.key !== 'actions'))
++const renderDesktopTable = computed(() => isDesktopViewport.value && !props.listFields?.length)
++const dataColumns = computed(() => props.columns.filter((column) =>
++  column.key !== 'actions' && (!props.listFields?.length || props.listFields.includes(column.key))))
+ const columnsSignature = computed(() =>
+   props.columns.map((column) => `${column.key}:${column.sortable ? '1' : '0'}`).join('|')
+ )
+ 
+ watch(
+-  isDesktopViewport,
++  renderDesktopTable,
+   async (isDesktop) => {
+     detachDesktopTableTracking()
+     if (!isDesktop) return
+@@ -754,7 +757,7 @@ const toggleAllVisible = (checked: boolean) => {
+ // 是否启用虚拟化:仅桌面端且行数超过阈值时开启。小列表全量渲染,彻底绕开虚拟器的
+ // 估算/测量/滚动补偿链路,消除可变行高导致的滚动抖动。
+ const shouldVirtualize = computed(() =>
+-  isDesktopViewport.value && (sortedData.value?.length ?? 0) > (props.virtualizeThreshold ?? 100)
++  renderDesktopTable.value && (sortedData.value?.length ?? 0) > (props.virtualizeThreshold ?? 100)
+ )
+ 
+ const rowVirtualizer = useVirtualizer(computed(() => ({
+diff --git a/frontend/src/components/common/__tests__/DataTable.spec.ts b/frontend/src/components/common/__tests__/DataTable.spec.ts
+index b77831da693ccdc8f00bf8c4c6df69f6d7f46163..902f6d292619001f98b697dc1feb076879676023 100644
+--- a/frontend/src/components/common/__tests__/DataTable.spec.ts
++++ b/frontend/src/components/common/__tests__/DataTable.spec.ts
+@@ -47,6 +47,24 @@ describe('DataTable', () => {
+     localStorage.clear()
+   })
+ 
++  it('switches between compact rows and the complete sortable table without losing selection', async () => {
++    const wrapper = mount(DataTable, {
++      props: {
++        columns: [{ key: 'name', label: 'Name' }, { key: 'id', label: 'ID', sortable: true }, { key:'actions', label:'Actions' }],
++        data: [{ id: 4, name: 'Test' }], rowKey:'id', selectable:true, selectedKeys:[4], listFields:['name']
++      },
++      slots: { 'cell-actions':'<button>Use</button>' }
++    })
++    expect(wrapper.get('[data-field="name"]').text()).toContain('Test')
++    expect(wrapper.find('[data-field="id"]').exists()).toBe(false)
++    expect(wrapper.text()).toContain('Use')
++    await wrapper.setProps({listFields:undefined})
++    expect(wrapper.get('table').text()).toContain('ID')
++    await wrapper.setProps({listFields:['name']})
++    expect(wrapper.get<HTMLInputElement>('[data-test="select-row"]').element.checked).toBe(true)
++    wrapper.unmount()
++  })
++
+   it('renders paired sort arrows and highlights the active direction', async () => {
+     const wrapper = mount(DataTable, {
+       props: {
+diff --git a/frontend/src/components/layout/AppHeader.vue b/frontend/src/components/layout/AppHeader.vue
+index 99a33056580c95f34ecf594ca5877e5a090fe4df..3e1734602dab26997efda4512a9b828698cf1bc0 100644
+--- a/frontend/src/components/layout/AppHeader.vue
++++ b/frontend/src/components/layout/AppHeader.vue
+@@ -2,7 +2,7 @@
+   <header class="glass sticky top-0 z-30 border-b border-gray-200/50 dark:border-dark-700/50">
+     <div class="flex h-16 items-center justify-between gap-2 px-2 sm:px-4 md:px-6">
+       <!-- Left: Mobile Menu Toggle + Page Title -->
+-      <div class="flex shrink-0 items-center gap-2 sm:gap-4">
++      <div v-if="!workspace" class="flex shrink-0 items-center gap-2 sm:gap-4">
+         <button
+           @click="toggleMobileSidebar"
+           class="btn-ghost btn-icon lg:hidden"
+@@ -32,7 +32,7 @@
+           :href="docUrl"
+           target="_blank"
+           rel="noopener noreferrer"
+-          class="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
++          class="yz-doc hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-dark-400 dark:hover:bg-dark-800 dark:hover:text-white sm:flex"
+         >
+           <Icon name="book" size="sm" />
+           <span class="hidden sm:inline">{{ t('nav.docs') }}</span>
+@@ -40,7 +40,7 @@
+ 
+         <!-- Model Plaza Entry (icon only below sm) -->
+         <router-link
+-          v-if="user && modelPlazaEnabled"
++          v-if="!workspace && user && modelPlazaEnabled"
+           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
+           :title="t('nav.modelPlaza')"
+           :aria-label="t('nav.modelPlaza')"
+@@ -59,7 +59,7 @@
+         <!-- Balance Display -->
+         <div
+           v-if="user"
+-          class="group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
++          class="yz-balance group relative hidden items-center gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex"
+         >
+           <svg
+             class="h-4 w-4 text-primary-600 dark:text-primary-400"
+@@ -119,7 +119,7 @@
+               >
+               <span v-else>{{ userInitials }}</span>
+             </div>
+-            <div class="hidden text-left md:block">
++            <div class="yz-identity hidden text-left md:block">
+               <div class="text-sm font-medium text-gray-900 dark:text-white">
+                 {{ displayName }}
+               </div>
+@@ -248,6 +248,10 @@
+         </div>
+       </div>
+     </div>
++    <Teleport v-if="workspace && !['/keys','/dashboard','/usage'].includes(route.path)" defer to="#yz-route-title">
++      <h1 class="yz-title">{{ pageTitle }}</h1>
++      <p v-if="pageDescription" class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{pageDescription}}</p>
++    </Teleport>
+   </header>
+ </template>
+ 
+@@ -266,6 +270,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
+ import { resolveRouteMetaKeys } from '@/router/title'
+ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+ 
++defineProps<{ workspace?: boolean }>()
+ const router = useRouter()
+ const route = useRoute()
+ const { t } = useI18n()
+diff --git a/frontend/src/components/layout/AppLayout.vue b/frontend/src/components/layout/AppLayout.vue
+index 4c5b0c5de0e03d48662eca3dc376dacb16647ba3..15ccd128cc86a3dff5c0d9186732e2ebe9d98f6e 100644
+--- a/frontend/src/components/layout/AppLayout.vue
++++ b/frontend/src/components/layout/AppLayout.vue
+@@ -1,21 +1,28 @@
+ <template>
 -  <div class="min-h-screen bg-gray-50 dark:bg-dark-950">
-+  <div class="min-h-screen bg-gray-50 dark:bg-dark-950" :class="{ 'yz-ui yz-workspace': !route.path.startsWith('/admin') }">
++  <div class="min-h-screen bg-gray-50 dark:bg-dark-950" :class="{ 'yz-ui yz-workspace': workspace }">
      <!-- Background Decoration -->
      <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
  
-@@ -24,6 +24,7 @@
+     <!-- Sidebar -->
+-    <AppSidebar />
++    <div v-if="workspace" class="yz-topbar">
++      <div class="yz-row">
++        <AppSidebar workspace />
++        <AppHeader workspace />
++      </div>
++    </div>
++    <AppSidebar v-else />
+ 
+     <!-- Main Content Area -->
+     <div
+       class="relative min-h-screen transition-all duration-300"
+-      :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
++      :class="workspace ? 'yz-main' : [sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
+     >
+       <!-- Header -->
+-      <AppHeader />
++      <AppHeader v-if="!workspace" />
+ 
+       <!-- Main Content -->
+       <main class="p-4 md:p-6 lg:p-8">
++        <div v-if="workspace" id="yz-route-title" class="empty:hidden mb-5"></div>
+         <slot />
+       </main>
+     </div>
+@@ -24,6 +31,8 @@
  
  <script setup lang="ts">
  import '@/styles/onboarding.css'
++import '@/styles/youzi-workspace.css'
 +import { useRoute } from 'vue-router'
  import { computed, onMounted } from 'vue'
  import { useAppStore } from '@/stores'
  import { useAuthStore } from '@/stores/auth'
-@@ -32,6 +33,7 @@ import { useOnboardingStore } from '@/stores/onboarding'
+@@ -32,11 +41,13 @@ import { useOnboardingStore } from '@/stores/onboarding'
  import AppSidebar from './AppSidebar.vue'
  import AppHeader from './AppHeader.vue'
  
@@ -25,6 +195,141 @@ index 4c5b0c5de0e03d48662eca3dc376dacb16647ba3..0611002dbe7d22fbacde3c4ae5cd2e18
  const appStore = useAppStore()
  const authStore = useAuthStore()
  const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
+ const isAdmin = computed(() => authStore.user?.role === 'admin')
+ 
++const workspace = computed(() => !route.path.startsWith('/admin') && !isAdmin.value)
+ const { replayTour } = useOnboardingTour({
+   storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',
+   autoStart: true
+diff --git a/frontend/src/components/layout/AppSidebar.vue b/frontend/src/components/layout/AppSidebar.vue
+index 87594c3e5a9d30852bdcd30d9e579733d1e431a4..7f50be87218214ffefcb265e396e59fc85b10897 100644
+--- a/frontend/src/components/layout/AppSidebar.vue
++++ b/frontend/src/components/layout/AppSidebar.vue
+@@ -1,9 +1,31 @@
+ <template>
++  <template v-if="workspace">
++    <router-link to="/home" class="yz-brand" :title="siteName" :aria-label="siteName">
++      <img :src="siteLogo || '/logo.svg'" alt="" /><span>{{siteName}}</span>
++    </router-link>
++    <nav class="yz-shortcuts" :aria-label="siteName">
++      <router-link v-for="link in shortcuts" :key="link.path" :to="link.path"
++        :data-tour="link.path === '/keys' ? 'sidebar-my-keys' : undefined"
++        :class="{ 'yz-current': route.path === link.path.split('?')[0] }"
++        @click="handleMenuItemClick(link.path)">
++        <Icon :name="link.glyph" size="md" />{{link.text}}
++      </router-link>
++      <button ref="moreButton" type="button" @click="appStore.setMobileOpen(true)" :aria-expanded="mobileOpen" aria-controls="yz-navigation">
++        <Icon name="menu" size="md" />{{zh?'更多':'More'}}
++      </button>
++    </nav>
++    <button type="button" @click="toggleTheme" class="yz-theme" :aria-label="isDark ? t('nav.lightMode') : t('nav.darkMode')">
++      <Icon :name="isDark?'sun':'moon'" size="md"/>
++    </button>
++  </template>
+   <aside
++    :id="workspace ? 'yz-navigation' : undefined"
++    :inert="workspace && !mobileOpen ? true : undefined"
++    @keydown.esc="workspace && closeMobile()"
+     class="sidebar"
+     :class="[
+       sidebarCollapsed ? 'w-[72px]' : 'w-64',
+-      { '-translate-x-full lg:translate-x-0': !mobileOpen }
++      { '-translate-x-full lg:translate-x-0': !mobileOpen && !workspace, 'yz-closed': workspace && !mobileOpen }
+     ]"
+   >
+     <!-- Logo/Brand -->
+@@ -116,7 +138,7 @@
+             class="sidebar-link mb-1"
+             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
+             :title="sidebarCollapsed ? item.label : undefined"
+-            :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
++            :data-tour="!workspace && item.path === '/keys' ? 'sidebar-my-keys' : undefined"
+             @click="handleMenuItemClick(item.path)"
+           >
+             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
+@@ -136,7 +158,7 @@
+             class="sidebar-link mb-1"
+             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
+             :title="sidebarCollapsed ? item.label : undefined"
+-            :data-tour="item.path === '/keys' ? 'sidebar-my-keys' : undefined"
++            :data-tour="!workspace && item.path === '/keys' ? 'sidebar-my-keys' : undefined"
+             @click="handleMenuItemClick(item.path)"
+           >
+             <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
+@@ -165,6 +187,12 @@
+ 
+       <!-- Collapse Button -->
+       <button
++        v-if="workspace"
++        ref="closeButton"
++        class="sidebar-link w-full"
++        @click="closeMobile"
++      ><Icon name="x" size="md"/>{{ t('common.close') }}</button>
++      <button v-else
+         @click="toggleSidebar"
+         class="sidebar-link w-full"
+         :class="{ 'sidebar-link-collapsed': sidebarCollapsed }"
+@@ -181,7 +209,7 @@
+   <transition name="fade">
+     <div
+       v-if="mobileOpen"
+-      class="fixed inset-0 z-30 bg-black/50 lg:hidden"
++      :class="{ 'lg:hidden': !workspace }" class="fixed inset-0 z-30 bg-black/50"
+       @click="closeMobile"
+     ></div>
+   </transition>
+@@ -236,8 +264,9 @@ function applyFeatureFlags(items: NavItem[]): NavItem[] {
+   return out
+ }
+ 
+-const { t } = useI18n()
++const { t, locale } = useI18n()
+ 
++const props = defineProps<{ workspace?: boolean }>()
+ const route = useRoute()
+ const router = useRouter()
+ const appStore = useAppStore()
+@@ -246,7 +275,7 @@ const onboardingStore = useOnboardingStore()
+ const adminSettingsStore = useAdminSettingsStore()
+ const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
+ 
+-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
++const sidebarCollapsed = computed(() => !props.workspace && appStore.sidebarCollapsed)
+ const mobileOpen = computed(() => appStore.mobileOpen)
+ const isAdmin = computed(() => authStore.isAdmin)
+ const sidebarNavRef = ref<HTMLElement | null>(null)
+@@ -766,8 +795,29 @@ function finalizeNav(items: NavItem[]): NavItem[] {
+ // User navigation items (for regular users)
+ const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
+ 
+-// Personal navigation items (for admin's "My Account" section, without Dashboard).
+-// In simple mode the channel links move into the single admin menu.
++// Shortcuts are derived from the same feature gates as the full navigation.
++const zh = computed(() => locale?.value !== 'en')
++const moreButton = ref<HTMLButtonElement>()
++const closeButton = ref<HTMLButtonElement>()
++watch(mobileOpen, async (open) => {
++  if (!props.workspace) return
++  await nextTick()
++  if (open) closeButton.value?.focus({preventScroll:true})
++  else moreButton.value?.focus({preventScroll:true})
++})
++const showPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)
++const shortcuts = computed(() => {
++  const links = [
++    {path:'/dashboard', glyph:'home', text: zh.value ? '概览' : 'Overview'},
++    {path:'/keys', glyph:'key', text: t('nav.apiKeys')},
++    {path:'/usage', glyph:'chartBar', text: zh.value ? '用量' : 'Usage'},
++    {path:'/model-plaza?embedded=1', glyph:'grid', text:t('nav.modelPlaza')},
++    {path:'/purchase', glyph:'creditCard', text:purchaseNavLabel.value}
++  ] as const
++  return links.filter(item => item.path.startsWith('/model-plaza') ? showPlaza() :
++    userNavItems.value.some(nav => nav.path === item.path))
++})
++// Admin personal menu intentionally omits the user dashboard.
+ const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
+ 
+ // Custom menu items filtered by visibility
 diff --git a/frontend/src/components/layout/AuthLayout.vue b/frontend/src/components/layout/AuthLayout.vue
 index c39cf3d9388289c96d4e81dddf02df46e67a4362..5a6eeae4c83ba8008312de573ce7faa1aed9906d 100644
 --- a/frontend/src/components/layout/AuthLayout.vue
@@ -115,6 +420,243 @@ index c39cf3d9388289c96d4e81dddf02df46e67a4362..5a6eeae4c83ba8008312de573ce7faa1
 -  @apply bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-transparent;
 -}
 -</style>
+diff --git a/frontend/src/components/user/dashboard/UserDashboardCharts.vue b/frontend/src/components/user/dashboard/UserDashboardCharts.vue
+index 0aa17d1e75e3165c10b5f597371596ba83f270a8..cf8d94b78f7176ded4e5e93483d112465e3589c6 100644
+--- a/frontend/src/components/user/dashboard/UserDashboardCharts.vue
++++ b/frontend/src/components/user/dashboard/UserDashboardCharts.vue
+@@ -1,38 +1,46 @@
+ <template>
+   <div class="space-y-6">
+-    <!-- Date Range Filter -->
+-    <div class="card p-4">
+-      <div class="flex flex-wrap items-center gap-4">
+-        <div class="flex items-center gap-2">
+-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.timeRange') }}:</span>
+-          <DateRangePicker :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate', $event)" @update:endDate="$emit('update:endDate', $event)" @change="$emit('dateRangeChange', $event)" />
++    <div class="yz-period">
++      <h1 class="yz-title">{{ zh?'账户概览':'Overview' }}</h1>
++      <DateRangePicker :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate',$event)" @update:endDate="$emit('update:endDate',$event)" @change="$emit('dateRangeChange',$event)" />
++      <div class="yz-choices" :aria-label="t('dashboard.granularity')" role="group">
++        <button v-for="g of intervals" :key="g" :aria-pressed="granularity===g"
++          @click="granularity!==g && ($emit('update:granularity',g),$emit('granularityChange'))">{{t('dashboard.'+g)}}</button>
++      </div>
++      <button @click="$emit('refresh')" :disabled="loading" class="btn btn-secondary">{{ t('common.refresh') }}</button>
++    </div>
++    <div class="yz-overview">
++      <section class="card yz-report">
++        <div class="yz-view-tabs">
++          <button v-for="m in metrics" :key="m.key" :aria-pressed="metric===m.key" @click="metric=m.key">{{m.title}}</button>
+         </div>
+-        <button @click="$emit('refresh')" :disabled="loading" class="btn btn-secondary">
+-          {{ t('common.refresh') }}
+-        </button>
+-        <div class="ml-auto flex items-center gap-2">
+-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.granularity') }}:</span>
+-          <div class="w-28">
+-            <Select :model-value="granularity" :options="[{value:'day', label:t('dashboard.day')}, {value:'hour', label:t('dashboard.hour')}]" @update:model-value="$emit('update:granularity', $event)" @change="$emit('granularityChange')" />
+-          </div>
++        <strong class="yz-volume">{{ loading || !trend.length ? '—' : metric==='actual_cost' ? '$'+formatCost(sum) : formatNumber(sum) }}</strong>
++        <div class="relative h-56">
++          <LoadingSpinner v-if="loading" />
++          <Line v-else-if="trend.length" :data="series" :options="lineOptions" :aria-label="metricName" />
++          <p v-else>{{t('dashboard.noDataAvailable')}}</p>
+         </div>
+-      </div>
++        <details class="mt-3 border-t pt-3 text-sm">
++          <summary class="cursor-pointer">{{zh?'输入、输出与缓存明细':'Input, output and cache details'}}</summary>
++          <TokenUsageTrend :trend-data="trend" :loading="loading" />
++        </details>
++      </section>
++      <aside class="yz-rail"><slot name="account" /></aside>
+     </div>
+-
+-    <!-- Charts Grid -->
+-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
++    <div class="yz-overview yz-lower">
++      <slot name="recent"/>
+       <!-- Model Distribution Chart -->
+       <div class="card relative overflow-hidden p-4">
+         <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-dark-800/50">
+           <LoadingSpinner size="md" />
+         </div>
+         <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.modelDistribution') }}</h3>
+-        <div class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
++        <div class="flex flex-col items-center gap-4 sm:gap-6">
+           <div class="h-48 w-48 shrink-0">
+             <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
+             <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.noDataAvailable') }}</div>
+           </div>
+-          <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
++          <div class="max-h-48 w-full min-w-0 overflow-auto">
+             <table class="w-full text-xs">
+               <thead>
+                 <tr class="text-gray-500 dark:text-gray-400">
+@@ -56,20 +64,16 @@
+           </div>
+         </div>
+       </div>
+-
+-      <!-- Token Usage Trend Chart -->
+-      <TokenUsageTrend :trend-data="trend" :loading="loading" />
+     </div>
+   </div>
+ </template>
+ 
+ <script setup lang="ts">
+-import { computed } from 'vue'
++import { computed, ref } from 'vue'
+ import { useI18n } from 'vue-i18n'
+ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+ import DateRangePicker from '@/components/common/DateRangePicker.vue'
+-import Select from '@/components/common/Select.vue'
+-import { Doughnut } from 'vue-chartjs'
++import { Doughnut, Line } from 'vue-chartjs'
+ import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+ import type { TrendDataPoint, ModelStat } from '@/types'
+ import { formatCostFixed as formatCost, formatNumberLocaleString as formatNumber, formatTokensK as formatTokens } from '@/utils/format'
+@@ -78,17 +82,47 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcEleme
+ 
+ const props = defineProps<{ loading: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[] }>()
+ defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
+-const { t } = useI18n()
++const { t, locale } = useI18n()
++const zh = computed(() => locale.value !== 'en')
++const intervals = ['day','hour'] as const
++const metrics = computed(() => [
++  {key:'requests', title:t('dashboard.requests')},
++  {key:'total_tokens', title:t('dashboard.tokens')},
++  {key:'actual_cost', title:zh.value?'实际消费':'Actual cost'}
++] as const)
++const metric = ref<'requests'|'total_tokens'|'actual_cost'>('requests')
++const metricName = computed(() => metrics.value.find(m => m.key === metric.value)!.title)
++const sum = computed(() => props.trend.reduce((n,p) => n+p[metric.value],0))
++const series = computed(() => ({
++  labels:props.trend.map(p=>p.date),
++  datasets:[{
++    label:metricName.value,
++    data:props.trend.map(p=>p[metric.value]),
++    borderColor:'#808087',borderWidth:2.25,backgroundColor:'rgba(130,130,140,.10)',
++    pointRadius:props.trend.length<2?4:0,pointHoverRadius:5,fill:true,cubicInterpolationMode:'monotone' as const
++  }]
++}))
++const lineOptions = {
++  responsive:true,maintainAspectRatio:false,animation:false as const,
++  interaction:{intersect:false,mode:'index' as const},
++  plugins:{legend:{display:false}},
++  scales:{
++    x:{grid:{display:false},ticks:{maxRotation:0,maxTicksLimit:5,color:'#85858a',
++      callback:(value:string|number) => String(props.trend[Number(value)]?.date ?? '').replace(/^\d{4}-/,'').replace(/:00:00$/,':00')}},
++    y:{beginAtZero:true,ticks:{color:'#85858a'}}
++  }
++}
+ 
+ const modelData = computed(() => !props.models?.length ? null : {
+   labels: props.models.map((m: ModelStat) => m.model),
+   datasets: [{
+     data: props.models.map((m: ModelStat) => m.total_tokens),
+-    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
++    backgroundColor: ['#262629','#85858a','#bfbfc5','#55555a','#99999e','#dddddf']
+   }]
+ })
+ 
+ const doughnutOptions = {
++  animation: false as const,
+   responsive: true,
+   maintainAspectRatio: false,
+   plugins: {
+@@ -101,3 +135,5 @@ const doughnutOptions = {
+   }
+ }
+ </script>
++
++
+diff --git a/frontend/src/components/user/dashboard/UserDashboardQuickActions.vue b/frontend/src/components/user/dashboard/UserDashboardQuickActions.vue
+index c1b80a2d05e54a34290447a875ed5d4fdbcc2c83..f2cc6e2fa77edde78db59b0e22033f836203c136 100644
+--- a/frontend/src/components/user/dashboard/UserDashboardQuickActions.vue
++++ b/frontend/src/components/user/dashboard/UserDashboardQuickActions.vue
+@@ -1,10 +1,10 @@
+ <template>
+-  <div class="card">
++  <div class="card yz-quick-links">
+     <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+       <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.quickActions') }}</h2>
+     </div>
+     <div class="space-y-3 p-4">
+-      <button @click="router.push('/keys')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
++      <button @click="router.push('/keys?create=1')" class="group flex w-full items-center gap-4 rounded-xl bg-gray-50 p-4 text-left transition-all duration-200 hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
+         <div class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 transition-transform group-hover:scale-105 dark:bg-primary-900/30">
+           <Icon name="key" size="lg" class="text-primary-600 dark:text-primary-400" />
+         </div>
+@@ -81,3 +81,4 @@ onMounted(() => {
+   void refreshBatchImageAccess()
+ })
+ </script>
++
+diff --git a/frontend/src/components/user/dashboard/UserDashboardRecentUsage.vue b/frontend/src/components/user/dashboard/UserDashboardRecentUsage.vue
+index a0605c7671528ab558681da7059a0c393bb32222..e0042a559a4e0fd0ffc5586d04d0759ce087f5d1 100644
+--- a/frontend/src/components/user/dashboard/UserDashboardRecentUsage.vue
++++ b/frontend/src/components/user/dashboard/UserDashboardRecentUsage.vue
+@@ -1,22 +1,21 @@
+ <template>
+   <div class="card">
+-    <div class="flex items-center justify-between border-b border-gray-100 px-6 py-4 dark:border-dark-700">
++    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+       <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('dashboard.recentUsage') }}</h2>
+-      <span class="badge badge-gray">{{ t('dashboard.last7Days') }}</span>
++      <span class="text-xs">{{startDate}} – {{endDate}}</span>
+     </div>
+-    <div class="p-6">
++    <div class="px-5 py-2">
+       <div v-if="loading" class="flex items-center justify-center py-12">
+         <LoadingSpinner size="lg" />
+       </div>
+       <div v-else-if="data.length === 0" class="py-8">
+         <EmptyState :title="t('dashboard.noUsageRecords')" :description="t('dashboard.startUsingApi')" />
+       </div>
+-      <div v-else class="space-y-3">
+-        <div v-for="log in data" :key="log.id" class="flex items-center justify-between rounded-xl bg-gray-50 p-4 transition-colors hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
+-          <div class="flex items-center gap-4">
+-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30">
+-              <Icon name="beaker" size="md" class="text-primary-600 dark:text-primary-400" />
+-            </div>
++      <div v-else class="divide-y divide-gray-100 dark:divide-gray-700">
++        <div v-for="log in data" :key="log.id" class="flex flex-wrap items-center justify-between gap-2 py-4 transition-colors hover:bg-gray-100 dark:bg-dark-800/50 dark:hover:bg-dark-800">
++          <div class="flex min-w-0 items-center gap-4 [overflow-wrap:anywhere]">
++            <PlatformIcon v-if="platform(log.model)" :platform="platform(log.model)" size="lg" />
++            <Icon v-else name="cube" size="md"/>
+             <div>
+               <p class="text-sm font-medium text-gray-900 dark:text-white">{{ log.model }}</p>
+               <p class="text-xs text-gray-500 dark:text-dark-400">{{ formatDateTime(log.created_at) }}</p>
+@@ -31,7 +30,7 @@
+           </div>
+         </div>
+ 
+-        <router-link to="/usage" class="flex items-center justify-center gap-2 py-3 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300">
++        <router-link :to="{path:'/usage',query:{start_date:startDate,end_date:endDate}}" class="flex items-center justify-center gap-2 py-3 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300">
+           {{ t('dashboard.viewAllUsage') }}
+           <Icon name="arrowRight" size="sm" />
+         </router-link>
+@@ -44,11 +43,20 @@
+ import { useI18n } from 'vue-i18n'
+ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+ import EmptyState from '@/components/common/EmptyState.vue'
++import PlatformIcon from '@/components/youzi/PlatformIcon.vue'
++function platform(model:string) {
++  if (/^claude-/i.test(model)) return 'anthropic'
++  if (/^gpt-/i.test(model)) return 'openai'
++  if (/^gemini-/i.test(model)) return 'gemini'
++  return undefined
++}
+ import Icon from '@/components/icons/Icon.vue'
+ import { formatDateTime } from '@/utils/format'
+ import type { UsageLog } from '@/types'
+ 
+ defineProps<{
++  startDate?: string
++  endDate?: string
+   data: UsageLog[]
+   loading: boolean
+ }>()
 diff --git a/frontend/src/components/user/dashboard/UserDashboardStats.vue b/frontend/src/components/user/dashboard/UserDashboardStats.vue
 index e7d9f79ae9c9ef0da88d8d351782ce219ba6b204..dd0f44106efe80a43d9686ffed17f19e69960c0b 100644
 --- a/frontend/src/components/user/dashboard/UserDashboardStats.vue
@@ -138,10 +680,10 @@ index e7d9f79ae9c9ef0da88d8d351782ce219ba6b204..dd0f44106efe80a43d9686ffed17f19e
        <div class="flex items-center gap-3">
 diff --git a/frontend/src/components/youzi/ConnectionGuide.vue b/frontend/src/components/youzi/ConnectionGuide.vue
 new file mode 100644
-index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd4317c48a
+index 0000000000000000000000000000000000000000..5bf87515a1b0d6672ae560fb01e8814f82c18634
 --- /dev/null
 +++ b/frontend/src/components/youzi/ConnectionGuide.vue
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,257 @@
 +<script setup lang="ts">
 +import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 +import { useI18n } from 'vue-i18n'
@@ -255,44 +797,26 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +    "  }'"
 +  ]
 +})
-+function trace(row: number, strand: number) {
-+  const off = (strand - 3) * 4
-+  const start = 160 + (row - 1) * 25 + off
-+  const end = 160 + (row - 1) * 103 + off
-+  return 'M 84 ' + start + ' H 136 C 225 ' + start + ' 209 ' + end + ' 308 ' + end + ' H 355'
-+}
++const createPath = computed(() => {
++  const path = selected.value ? '/keys?create=1&group=' + selected.value.id : '/keys?create=1'
++  return props.keysPath === '/keys' ? path : '/login?redirect=' + encodeURIComponent(path)
++})
 +</script>
 +
 +<template>
-+  <section class="hero">
-+    <div class="intro">
-+      <h1>{{ title }}</h1>
-+      <p>{{ zh ? '按分组查看可用模型与价格，' : 'Compare models and prices by group. ' }}<br class="wide"/>{{ zh ? '选好分组后，创建对应的 API 密钥。' : 'Create an API key for the group you choose.' }}</p>
-+      <div class="row">
-+        <RouterLink class="action solid" :to="keysPath"><Icon name="key" size="sm"/>{{ zh ? '创建 API 密钥' : 'Create API key' }}</RouterLink>
-+        <RouterLink v-if="plaza" class="action outline-btn" to="/model-plaza">{{ zh ? '模型与定价' : 'Pricing' }}</RouterLink>
-+        <a v-else-if="docs" class="action outline-btn" :href="docs" target="_blank" rel="noopener noreferrer">{{ zh ? '接入指南' : 'Docs' }}</a>
-+      </div>
-+    </div>
-+    <div class="routing" role="group" :aria-label="zh ? '选择模型系列查看接入示例' : 'Choose a model family'">
-+      <svg class="wires" viewBox="0 0 500 320" fill="none" aria-hidden="true">
-+        <g v-for="(m,i) of families" :key="m.name" :class="{selected: m.platform === family.platform}">
-+          <path v-for="j in 5" :key="j" :d="trace(i,j)" stroke-width="1.15"/>
-+        </g>
-+      </svg>
-+      <div class="origin">{{ zh ? '分组' : 'API' }}</div>
-+      <button v-for="(m,i) of families" :key="m.name" class="destination" :style="{top:(57+i*103)/3.2+'%'}"
-+        :aria-pressed="family.platform === m.platform" @click="selectFamily(m)">
-+        <PlatformIcon :platform="m.platform" size="lg"/>{{m.name}}
-+      </button>
-+    </div>
++  <section class="intro">
++    <h1>{{title}}</h1>
++    <p>{{zh?'按分组查看可用模型与价格，选好分组后，创建对应的 API 密钥。':'Compare models and prices, then create a key for the group you choose.'}}</p>
 +  </section>
-+
-+  <section class="connect" id="connect">
++  <section id="connect" class="connect">
 +    <div class="connect-settings">
-+      <h2>{{ zh ? '快速接入' : 'Quick start' }}</h2>
-+      <div class="field-title">{{ zh ? '接口地址' : 'Base URL' }}</div>
-+      <div class="value-field"><code>{{ endpoint }}</code><button class="copy" @click="copy(endpoint,'url')"><Icon :name="copied==='url'?'check':'copy'" size="sm"/>{{ copied==='url'?(zh?'已复制':'Copied'):(zh?'复制':'Copy') }}</button></div>
++      <h2>{{zh?'选择模型与分组':'Models and groups'}}</h2>
++      <div class="routing" role="group" :aria-label="zh?'模型系列':'Model family'">
++        <button v-for="m of families" :key="m.name" class="destination"
++          :aria-pressed="family.platform === m.platform" @click="family.platform !== m.platform && selectFamily(m)">
++          <PlatformIcon :platform="m.platform" size="lg"/>{{m.name}}
++        </button>
++      </div>
 +      <template v-if="selected && model">
 +        <label for="yz-group">{{ zh ? '示例分组' : 'Example group' }}</label>
 +        <div class="picker">
@@ -309,11 +833,18 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +        </div>
 +      </template>
 +      <p class="hint">{{ zh ? '请使用绑定到所选分组的密钥。切换示例不会更改密钥或计费。' : 'Use a key bound to the selected group. These examples never change your key or billing.' }}</p>
-+      <RouterLink v-if="plaza" to="/model-plaza" class="link">{{ zh ? '查看全部分组与价格' : 'All groups and prices' }}</RouterLink>
++      <RouterLink class="link" :to="keysPath">{{zh?'管理密钥':'Manage keys'}}</RouterLink>
++      <span v-if="plaza || docs">　</span>
++      <RouterLink v-if="plaza"  to="/model-plaza" class="link">{{ zh ? '查看全部分组与价格' : 'All groups and prices' }}</RouterLink>
++      <a v-else-if="docs" class="link" :href="docs" target="_blank" rel="noopener noreferrer">{{zh?'接入指南':'Docs'}}</a>
++      <RouterLink class="action solid mt-5" :to="createPath"><Icon name="key" size="sm"/>{{ zh ? '创建 API 密钥' : 'Create API key' }}</RouterLink>
 +    </div>
++    <div class="yz-examples">
++      <h2>{{zh?'接入示例':'Example request'}}</h2>
++      <div class="value-field"><code>{{ endpoint }}</code><button class="copy" @click="copy(endpoint,'url')"><Icon :name="copied==='url'?'check':'copy'" size="sm"/>{{copied==='url'?(zh?'已复制':'Copied'):(zh?'复制':'Copy')}}</button></div>
 +    <div v-if="model" class="snippet">
 +      <div class="snippet-head">
-+        <div class="tabs" role="group" :aria-label="zh?'代码语言':'Language'">
++        <div class="snippet-tabs" role="group" :aria-label="zh?'代码语言':'Language'">
 +          <button v-for="lang in ['cURL','Python','Node.js']" :key="lang" :aria-pressed="language===lang" @click="language=lang; copied=''; manual=''">{{lang}}</button>
 +        </div>
 +        <button class="copy" :aria-label="zh?'复制代码':'Copy code'" @click="copy(example.join('\n'),'code')"><Icon :name="copied==='code'?'check':'copy'" size="sm"/><span>{{copied==='code'?(zh?'已复制':'Copied'):(zh?'复制代码':'Copy code')}}</span></button>
@@ -324,6 +855,7 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +    <div class="empty" v-else-if="status==='loading'" role="status">{{zh?'正在读取模型列表…':'Loading models…'}}</div>
 +    <div class="empty" v-else-if="status==='error'" role="alert">{{zh?'模型列表暂时无法加载。':'Could not load models.'}} <button class="link" @click="load">{{zh?'重试':'Retry'}}</button></div>
 +    <div class="empty" v-else>{{zh?'暂时没有可展示的接入示例。请登录后查看可用分组。':'No public examples. Sign in to view your groups.'}}</div>
++    </div>
 +  </section>
 +  <div v-if="manual" role="status" class="pb-6">
 +    <label for="manual">{{zh?'浏览器限制了自动复制，请手动复制下方内容。':'Copy the following text manually.'}}</label>
@@ -332,24 +864,17 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +</template>
 +
 +<style scoped>
-+.hero{display:grid;grid-template-columns:47% 53%;align-items:center;padding:clamp(58px,6vw,94px) 0}
-+.intro{position:relative;z-index:1}
-+.unbroken{display:inline-block}
-+.intro h1{font-size:clamp(46px,4.8vw,68px);font-weight:700;line-height:1.22;letter-spacing:-.025em}
-+.intro p{font-size:16px;line-height:1.9;max-width:91%;color:var(--muted);margin:22px 0 30px}
-+.routing{position:relative;isolation:isolate;aspect-ratio:500/320;width:100%;container-type:inline-size}
-+.wires{position:absolute;width:100%;height:100%;stroke:var(--line);z-index:-1}
-+.wires .selected{stroke:var(--ink)}
-+.origin,.destination{position:absolute;display:flex;align-items:center;justify-content:center;transform:translateY(-50%)}
-+.origin{top:50%;left:1.6%;width:16.7%;aspect-ratio:1/1;color:var(--paper);background:var(--ink);font-family:var(--display);font-weight:600;font-size:4.9cqw;letter-spacing:-.02em;border-radius:2.9cqw}
-+.destination{width:29%;left:70%;height:18.5%;border:1px solid var(--line);border-radius:2cqw;gap:2.1cqw;background:var(--paper);font-weight:600;font-size:3.45cqw;letter-spacing:-.02em;justify-content:flex-start;padding-left:4.3cqw}
-+.destination :deep(svg){width:4.9cqw;height:4.9cqw}
-+.destination:hover{background:var(--wash);border-color:var(--strong)}
-+.destination[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 .5px var(--ink)}
-+.connect{display:grid;grid-template-columns:37% 55%;gap:8%;border-top:1px solid var(--line);padding:52px 0 58px;align-items:start}
-+.connect h2,.available h2{font-size:26px}
-+.connect label{margin-top:22px}
-+.en{font-size:12px;padding-left:4px}
++ .intro{margin:40px 0 30px}
++.intro h1{font-size:clamp(26px,3.4vw,40px);letter-spacing:-.025em}
++.intro p{color:var(--muted);margin:10px 0}
++.connect{display:grid;grid-template-columns:40% 60%;background:var(--paper);border:1px solid var(--line);border-radius:14px}
++.connect h2{font-size:19px;margin-bottom:16px}
++.connect-settings,.yz-examples{min-width:0;padding:clamp(18px,2.4vw,34px)}
++.connect-settings{border-right:1px solid var(--line)}
++.routing{display:flex;gap:8px}
++.destination{display:flex;align-items:center;justify-content:center;gap:6px;flex:1;min-width:0;min-height:46px;border:1px solid var(--line);border-radius:8px;font-size:14px}
++.destination[aria-pressed=true]{border-color:var(--ink);background:var(--wash)}
++.destination:hover{border-color:var(--strong)}
 +.value-field{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 5px 4px 14px}
 +.picker,.search-box,.pw{position:relative;display:block}
 +.picker :deep(svg),.search-box svg,.pw .icon{position:absolute;top:50%;transform:translateY(-50%)}
@@ -359,8 +884,8 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +.connect .hint{margin:18px 0 7px;line-height:1.8}
 +.snippet{background:var(--paper);border-radius:12px;border:1px solid var(--line);min-width:0}
 +.snippet-head{display:flex;justify-content:space-between;align-items:center;padding:0 13px 0 24px;border-bottom:1px solid var(--line);gap:10px}
-+.tabs{display:flex;align-items:stretch;gap:25px}
-+.tabs button{min-height:54px}
++.snippet-tabs{display:flex;align-items:stretch;gap:25px}
++.snippet-tabs button{min-height:50px}
 +.snippet .copy{color:var(--muted)}
 +.snippet pre{padding:22px 20px 26px 0;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere;font-size:clamp(12px,1.02vw,14px)}
 +.code-line{display:flex}
@@ -380,9 +905,9 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +.action.solid:focus-visible{outline-color:var(--ink)}
 +.outline-btn{border:1px solid var(--strong);background:var(--paper)}
 +.copy:hover,.outline-btn:hover{background:var(--wash)}
-+.tabs button{position:relative;color:var(--muted);font-size:14px;font-weight:500}
-+.tabs button[aria-pressed=true],.tabs button:hover{color:var(--ink)}
-+.tabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:2px;background:currentColor}
++.snippet-tabs button{position:relative;color:var(--muted);font-size:14px;font-weight:500}
++.snippet-tabs button[aria-pressed=true],.snippet-tabs button:hover{color:var(--ink)}
++.snippet-tabs button[aria-pressed=true]:after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:2px;background:currentColor}
 +.hint,.code-note,.empty{font-size:13px;color:var(--muted);line-height:1.75}
 +.empty{padding:44px 0;text-align:center}
 +.code-note{border-top:1px solid var(--line);padding:12px 20px}
@@ -390,36 +915,30 @@ index 0000000000000000000000000000000000000000..5aa01069772b33b302efdc0c0cd341dd
 +code{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
 +pre code{font-size:inherit}
 +.intro h1,.intro p{overflow-wrap:anywhere}
-+@media(max-width:1060px){
-+  .intro h1{font-size:clamp(36px,5.25vw,55px)}
-+  .connect{grid-template-columns:40% 56%;gap:4%}
-+  .intro p{font-size:15px}
-+  .tabs{gap:14px}
++.snippet{margin-top:16px;--muted:#c6c6cb;--ink:#f5f5f6;--line:#49494f;--wash:#343439;background:#202023;color:var(--ink)}
++.snippet :focus-visible{outline-color:#fff}
++@media(max-width:1050px){
++  .connect{grid-template-columns:43% 57%}
++  .snippet-tabs{gap:14px}
 +  .snippet-head{padding:0 8px 0 14px}
 +  .code-line i{min-width:32px;padding-right:9px}
 +  .value-field code{font-size:12px}
++  .destination{font-size:13px;gap:4px}
 +}
-+@media(max-width:740px){
-+  .hero,.connect{display:flex;flex-direction:column;align-items:stretch;gap:30px}
-+  .hero{padding:44px 0 32px}
-+  .intro h1{font-size:clamp(36px,10vw,51px)}
-+  .intro p{margin:16px 0 23px;max-width:100%;font-size:15px;line-height:1.8}
-+  .routing{width:min(100%,420px);align-self:center}
-+  .destination{min-height:44px;font-size:clamp(13px,3.7cqw,17px);gap:6px;padding-left:3.1cqw}
-+  .destination :deep(svg){width:5.1cqw;height:5.1cqw}
-+  .action{padding:0 14px}
-+  .connect{padding:30px 0;gap:23px}
-+  .connect h2{font-size:22px}
-+  .copy{min-height:44px}
-+  .snippet-head .copy{padding:0 6px;font-size:12px}
-+  .tabs button{min-height:49px;font-size:13px}
-+  .snippet pre{padding:16px 12px 18px 0;font-size:12px;line-height:1.85}
++@media(max-width:860px){
++  .intro{margin:24px 0}
++  .connect{display:block}
++  .connect-settings{border:0;border-bottom:1px solid var(--line)}
++  .connect-settings,.yz-examples{padding:18px 14px}
++  .snippet pre{padding:16px 10px 18px 0;line-height:1.85}
++  .snippet-tabs button{font-size:12px}
++  .copy{padding:0 5px}
 +}
-+@media(max-width:375px){
-+  .action{padding:0 9px;font-size:13px}
++@media(max-width:435px){
 +  .snippet-head .copy span{display:none}
-+  .snippet-head .copy{min-width:42px}
-+  .destination{gap:4px}
++  .snippet-head .copy{min-width:34px}
++  .destination{font-size:12px}
++  .destination :deep(svg){width:16px;height:16px}
 +}
 +</style>
 diff --git a/frontend/src/components/youzi/PlatformIcon.vue b/frontend/src/components/youzi/PlatformIcon.vue
@@ -648,6 +1167,226 @@ index cafdeefd5fe602ab114cd51a5b32939536a9108c..36ba7173a68930afd8a675b41565be70
  
  function initIOSViewportZoomFix() {
    // iOS Safari 在输入框字号小于 16px 时聚焦会自动放大页面，且失焦后不会恢复。
+diff --git a/frontend/src/styles/youzi-workspace.css b/frontend/src/styles/youzi-workspace.css
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba6c8da2769fe829067e278b261ab48c89cc8d11
+--- /dev/null
++++ b/frontend/src/styles/youzi-workspace.css
+@@ -0,0 +1,214 @@
++
++.yz-workspace{--bg:#f6f6f7;--paper:#fdfdfd}
++.yz-workspace .yz-topbar{position:sticky;top:0;z-index:35;border-bottom:1px solid var(--line);background:var(--paper)}
++.yz-row,.yz-main>main{width:min(1220px,93%);margin:auto}
++.yz-row,.yz-shortcuts,.yz-shortcuts a,.yz-shortcuts button,.yz-theme,.yz-period,.yz-key-entry>div:first-child,.yz-wallet>div,.yz-view-tabs,.yz-choices{display:flex;align-items:center}
++.yz-row{min-height:72px;gap:12px}
++.yz-row .yz-brand span{max-width:10em;overflow:hidden;text-overflow:ellipsis}
++.yz-shortcuts{align-self:stretch;gap:clamp(14px,1.75vw,32px);margin-left:22px;white-space:nowrap}
++.yz-shortcuts a,.yz-shortcuts button{position:relative;height:100%;gap:7px;color:var(--muted);font-size:14px}
++.yz-shortcuts a>svg{display:none}
++.yz-shortcuts .yz-current,.yz-shortcuts :is(a,button):hover{color:var(--ink);font-weight:600}
++.yz-shortcuts .yz-current:after{content:"";position:absolute;inset:auto 0 -1px;height:3px;background:currentColor}
++.yz-row .yz-theme{margin-left:auto;justify-content:center;min-width:34px;min-height:40px}
++.yz-row header.glass{background:none;border:0;position:relative;min-width:0;z-index:20}
++.yz-row header.glass>div:first-child{padding:0}
++.yz-row .yz-identity{max-width:8em;overflow-wrap:anywhere}
++.yz-row .sidebar{z-index:45}
++.yz-row .yz-closed{transform:translateX(-110%);visibility:hidden;pointer-events:none}
++.yz-main{min-height:calc(100dvh - 74px)}
++.yz-main>main{padding:32px 0 48px}
++.yz-period,.yz-wallet>div,.yz-key-entry>div:first-child{gap:12px;flex-wrap:wrap;justify-content:space-between}
++.yz-main .yz-title,.yz-key-actions h1{font:650 29px/1.35 var(--display);letter-spacing:-.03em;margin-right:auto}
++.yz-dashboard{display:grid;gap:22px}
++.yz-dashboard>*,.yz-overview>*,.yz-rail>*,.yz-inventory>*,.yz-history>*{min-width:0}
++.yz-overview{display:grid;gap:22px;grid-template-columns:minmax(0,1fr) minmax(340px,31%)}
++.yz-rail{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
++.yz-wallet,.yz-report,.yz-key-entry{padding:23px 26px}
++.yz-wallet{background:#202023;color:#fafafa;border-radius:14px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;font-size:14px}
++.dark .yz-wallet{background:#ebebee;color:#151518}
++.yz-wallet a:hover{opacity:.8}
++.yz-wallet a:focus-visible{outline-color:currentColor}
++.yz-volume,.yz-wallet strong{font:600 clamp(30px,3.2vw,44px)/1.24 var(--display);letter-spacing:-.025em;overflow-wrap:anywhere}
++.yz-volume{display:block;margin:16px 0 10px}
++.yz-fund{padding:9px 20px;background:var(--bg);color:var(--ink);border-radius:7px;font-weight:600}
++.yz-view-tabs{gap:22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
++.yz-view-tabs button{font-size:14px;color:var(--muted);padding:0 0 9px;min-height:40px;border-bottom:2px solid transparent}
++.yz-view-tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-color:currentColor}
++.yz-choices{gap:2px;border:1px solid var(--line);background:var(--wash);padding:3px;border-radius:8px}
++.yz-choices button{padding:0 12px;font-size:13px;color:var(--muted);min-height:32px;border-radius:6px}
++.yz-choices button[aria-pressed=true]{color:var(--ink);background:var(--paper);font-weight:600}
++.yz-main .yz-inventory{height:auto;gap:18px}
++.yz-inventory .layout-section-scrollable{min-width:0;flex:auto}
++.yz-inventory .table-scroll-container{height:auto;max-height:calc(100dvh - 290px);min-height:300px}
++.yz-key-actions{gap:10px}
++.yz-key-list .table-scroll-container{overflow:visible;height:auto;max-height:none;border:none;background:none}
++.yz-key-list .table-scroll-container>.space-y-3>div:has([data-field]){padding:21px 24px;border-radius:12px;background:var(--paper);border-color:var(--line)}
++.yz-key-list .table-scroll-container .space-y-3:has(>[data-field]){display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:10px 16px}
++.yz-key-list .table-scroll-container .space-y-3:has(>[data-field])>*{margin-top:0}
++.yz-key-list [data-field]>span:first-child{display:none}
++.yz-key-list [data-field=name]{grid-area:1/2}
++.yz-key-list [data-field=name]>div{font-size:17px;text-align:left}
++.yz-key-list [data-field=key]{grid-area:3/2}
++.yz-key-list [data-field=group]{grid-area:2/2}
++.yz-key-list [data-field=group] button{flex-wrap:wrap}
++.yz-key-list [data-field=status]{grid-area:1/3;justify-content:flex-end}
++.yz-key-list [data-field=usage]{grid-area:2/3;justify-content:flex-end}
++.yz-key-list [data-field=usage]>div>div>div{justify-content:flex-end}
++.yz-key-list [data-field=usage]>div>div>div:nth-child(2){font-size:12px}
++.yz-key-list .space-y-3:has(>[data-field])>div:last-child{grid-area:3/3;padding:0;border:none}
++.yz-key-list .space-y-3:has(>[data-field])>div:last-child>div{flex-wrap:wrap;justify-content:flex-end;gap:7px}
++.yz-key-list .space-y-3:has(>[data-field])>div:last-child button{flex-direction:row;gap:5px;color:var(--muted);min-height:36px}
++.yz-key-list .space-y-3:has(>[data-field])>div:last-child button:hover{background:var(--wash);color:var(--ink)}
++@media(min-width:1100px){
++ .yz-main .yz-key-list{display:grid;grid-template-columns:266px minmax(0,1fr);grid-template-rows:auto auto auto;gap:22px;align-items:start}
++ .yz-key-list>.layout-section-fixed:first-child{grid-column:1/-1}
++ .yz-key-list>.layout-section-fixed:nth-child(2){background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px;grid-row:2/4}
++ .yz-key-list>.layout-section-fixed:nth-child(2)>div>div:first-child>*{width:100%;min-width:0}
++ .yz-key-list .layout-section-scrollable{grid-column:2}
++}
++@media(max-width:1350px){
++ .yz-row .yz-identity,.yz-row .yz-doc span{display:none}
++ .yz-row,.yz-row header.glass>div>div{gap:6px}
++ .yz-shortcuts{margin-left:10px}
++}
++@media(max-width:1160px){
++ .yz-row .yz-balance{display:none}
++ .yz-shortcuts{gap:14px}
++ .yz-overview{grid-template-columns:minmax(0,1fr) 310px;gap:16px}
++ .yz-wallet,.yz-report,.yz-key-entry{padding:20px}
++ .yz-row .yz-brand span{max-width:7em}
++}
++@media(max-width:1023px){
++ .yz-row{min-height:60px}
++ .yz-shortcuts{position:fixed;inset:auto 0 0;z-index:25;background:var(--paper);border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom));margin:0;gap:0}
++ .yz-shortcuts a,.yz-shortcuts button{height:auto;min-height:52px;flex:1;flex-direction:column;justify-content:center;gap:4px;font-size:12px}
++ .yz-shortcuts a>svg{display:block}
++ .yz-shortcuts a[href^="/purchase"]{display:none}
++ .yz-shortcuts .yz-current:after{inset:-5px 18% auto}
++ .yz-main>main{padding:20px 0 calc(94px + env(safe-area-inset-bottom))}
++ .yz-main .yz-inventory{height:auto}
++ .yz-inventory .table-scroll-container{max-height:none}
++ .yz-main .yz-title,.yz-key-actions h1{font-size:23px}
++ .yz-row .yz-balance{display:flex}
++}
++@media(max-width:840px){
++ .yz-overview{display:flex;flex-direction:column}
++ .yz-rail{order:-1;grid-template-columns:1fr 1fr}
++ .yz-period h1{width:100%}
++ .yz-period{justify-content:flex-start;gap:8px}
++ .yz-main .yz-period button{font-size:13px}
++ .yz-row .yz-balance{display:none}
++}
++@media(max-width:700px){
++ .yz-row .yz-brand{font-size:15px;gap:6px}
++ .yz-row .yz-brand img{height:30px;width:30px}
++ .yz-row .yz-brand span{max-width:6em}
++ .yz-row,.yz-row header.glass>div>div{gap:2px}
++ .yz-rail{grid-template-columns:minmax(0,1fr);gap:12px}
++ .yz-key-list .table-scroll-container>div>div:has([data-field]){padding:15px}
++ .yz-key-list .table-scroll-container .space-y-3:has(>[data-field]){grid-template-columns:18px minmax(0,1fr) auto;gap:14px 8px}
++ .yz-key-list [data-field=key]{grid-area:3/1/4/4}
++ .yz-key-list [data-field=group]{grid-area:2/1/3/4}
++ .yz-key-list [data-field=usage]{grid-area:4/1/5/4;justify-content:flex-start}
++ .yz-key-list [data-field=usage]>div>div{display:flex;gap:16px;flex-wrap:wrap}
++ .yz-key-list .space-y-3:has(>[data-field])>div:last-child{grid-area:5/1/6/4}
++ .yz-key-list .space-y-3:has(>[data-field])>div:last-child>div{justify-content:space-between;gap:1px}
++ .yz-key-list .space-y-3:has(>[data-field])>div:last-child button{flex-direction:column;min-height:44px;padding:3px}
++ .yz-choices button{padding:0 8px}
++ .yz-key-actions{gap:7px}
++ .yz-key-actions h1{width:100%}
++ .yz-key-actions .yz-choices{margin-right:auto}
++ .yz-view-tabs{gap:14px}
++ .yz-key-entry,.yz-wallet,.yz-report{padding:16px}
++ .yz-main .yz-period .btn{padding:7px 10px}
++ .yz-history .yz-query .flex-wrap>*{min-width:0}
++}
++@media(max-width:480px){
++ .yz-row .yz-brand span{display:none}
++ .yz-shortcuts a,.yz-shortcuts button{font-size:11px}
++ .yz-main .yz-key-actions .btn{padding-inline:9px}
++ .yz-row .yz-theme{min-width:28px}
++}
++
++
++.yz-main .table-page-layout.yz-inventory{height:auto;min-height:0;gap:18px}
++.yz-main .yz-inventory .layout-section-scrollable{flex:1 1 auto}
++.yz-main .yz-inventory.yz-key-list .table-scroll-container{height:auto;max-height:none;overflow:visible;background:transparent;box-shadow:none;border:none}
++.yz-main .yz-key-list [data-field=group] button{margin:0;padding-left:0;max-width:100%}
++.yz-main .yz-key-list [data-field=group] .relative{max-width:100%}
++.yz-main .yz-key-list [data-field=group] button>span{max-width:100%;overflow-wrap:anywhere;white-space:normal}
++.yz-main .yz-endpoints>div{flex-wrap:wrap;min-width:0;max-width:100%;width:100%}
++.yz-main .yz-endpoints>div>span{white-space:nowrap}
++.yz-main .yz-endpoints>div>span:nth-last-child(2){display:none}
++.yz-main .yz-endpoints>div>div{min-width:0;max-width:100%;flex:1 1 100%}
++.yz-main .yz-endpoints code{font-size:12px;min-width:0;overflow-wrap:anywhere;flex:1}
++.yz-main .yz-endpoints button,.yz-main .yz-endpoints a{flex:none;padding:4px}
++.yz-main .yz-view-tabs .tab{background:none;box-shadow:none;border-radius:0}
++.yz-stats>.card>div:first-child{display:none}
++.yz-main .yz-stats{gap:0;border-block:1px solid var(--line)}
++.yz-main .yz-stats>.card{background:transparent;border:none;border-radius:0;min-width:0;overflow-wrap:anywhere;padding:12px 10px}
++.yz-main .yz-stats>.card .text-xl{font-weight:600;color:var(--ink)}
++.yz-filter-switch{display:none}
++.yz-row .yz-balance{background:var(--wash);color:var(--ink)}
++.yz-row .yz-balance>span:first-of-type{color:inherit}
++.yz-row [aria-expanded]+div{max-width:100%}
++@media(min-width:1100px){
++ .yz-main .table-page-layout.yz-inventory.yz-key-list{display:grid;grid-template-columns:268px minmax(0,1fr);grid-template-rows:auto auto auto;gap:22px;align-items:start}
++ .yz-key-list>.layout-section-fixed:last-child{grid-column:2}
++}
++@media(max-width:1023px){
++ .yz-row .yz-brand{min-width:0}
++ .yz-row .yz-brand img{flex:none}
++ .yz-row .yz-brand span{display:block}
++ .yz-row header.glass{flex:none}
++}
++@media(max-width:760px){
++ .yz-query .yz-filter-switch{display:flex;align-items:center;gap:8px;font-size:14px}
++ .yz-filter-wrap:not(.yz-fold){margin-top:10px}
++ .yz-filter-wrap.yz-fold>div:first-child{display:none}
++ .yz-filter-wrap.yz-fold>div:last-child{margin-top:10px;justify-content:flex-start;gap:8px}
++ .yz-filter-wrap>div:last-child .btn{padding-inline:9px;font-size:13px}
++ .yz-main .yz-history .yz-date{padding:10px 14px}
++ .yz-main .yz-history .yz-query{padding:12px 14px}
++ .yz-main .yz-stats>.card{padding:9px 6px}
++ .yz-main .yz-stats>.card .text-xl{font-size:18px}
++ .yz-main .yz-history .yz-view-tabs{gap:18px}
++ .yz-main .yz-inventory .layout-section-fixed:nth-child(2)>div>div:first-child{display:grid;grid-template-columns:1fr 1fr;gap:8px}
++ .yz-main .yz-inventory .layout-section-fixed:nth-child(2)>div>div:first-child>*{width:100%;min-width:0}
++ .yz-main .yz-inventory .layout-section-fixed:nth-child(2)>div>div:first-child>*:first-child{grid-column:1/-1}
++}
++@media(max-width:360px){
++ .yz-row .yz-brand span{display:none}
++ .yz-main .yz-key-actions .btn{font-size:12px;padding:8px}
++ .yz-main .yz-key-actions .yz-choices button{padding:0 6px}
++}
++
++/* Teleported notifications and dialogs must not obscure the user navigation. */
++body:has(.yz-workspace) > [aria-live="polite"][aria-atomic="true"]{top:84px;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 168px)}
++body:has(.yz-workspace) > [aria-live="polite"][aria-atomic="true"]>div{min-width:0}
++body:has(.yz-workspace) .modal-content .btn-primary{background:#1b1b1d;color:#fff;box-shadow:none}
++.dark body:has(.yz-workspace) .modal-content .btn-primary{background:#eeeef0;color:#1b1b1d}
++body:has(.yz-workspace) .modal-content .btn-primary:focus-visible{outline:2px solid #909094;outline-offset:2px}
++body:has(.yz-workspace) #key-form label:has(input[name="key-provider"]:checked)>div{border-color:currentColor;background:transparent}
++.yz-key-list .yz-endpoints code{font-size:11.5px}
++@media(min-width:1100px){
++ .yz-main .table-page-layout.yz-inventory.yz-key-list{grid-template-columns:292px minmax(0,1fr)}
++}
++@media(max-width:1023px){
++ body:has(.yz-workspace)>[aria-live="polite"][aria-atomic="true"]{top:calc(76px + env(safe-area-inset-top))}
++}
++@media(max-width:630px){
++ .yz-dashboard .yz-key-entry .yz-endpoints{display:none}
++ .yz-dashboard .yz-key-entry p{margin:5px 0 0}
++ .yz-dashboard .yz-rail{gap:0}
++ .yz-dashboard .yz-rail .yz-wallet{border-radius:12px 12px 0 0}
++ .yz-dashboard .yz-rail .yz-wallet+.yz-key-entry{border-radius:0 0 12px 12px}
++ .yz-dashboard .yz-report>.relative{height:176px}
++ .yz-main .yz-period{gap:6px}
++}
++.yz-quick-links>div:nth-child(2){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
++.yz-quick-links>div:nth-child(2)>button{margin:0;background:none;padding:12px 6px}
++.yz-quick-links>div:nth-child(2)>button:hover{background:var(--wash)}
++.yz-quick-links>div:nth-child(2)>button>div:first-child{background:none;width:28px;height:32px;transform:none}
++.yz-quick-links>div:nth-child(2)>button svg{color:var(--muted)}
 diff --git a/frontend/src/views/HomeView.vue b/frontend/src/views/HomeView.vue
 index bde794ba0b5c96af1cba42b4881d2f9cee68dc0e..2bbcf172ce448cd8d32fbda44101a9fc7becb1a5 100644
 --- a/frontend/src/views/HomeView.vue
@@ -1300,6 +2039,419 @@ index 7d9ad9f979efd32d5e4c378422bb3842eb6773b5..50b22970991c70873a758fc2f9366932
    })
  
    it('links unauthenticated visitors to login', () => {
+diff --git a/frontend/src/views/user/DashboardView.vue b/frontend/src/views/user/DashboardView.vue
+index 815e9051821c344abf6d8c5832bd3cf967f3f0a4..cdc2848c45f476cbee52c32269a69529c88a12b9 100644
+--- a/frontend/src/views/user/DashboardView.vue
++++ b/frontend/src/views/user/DashboardView.vue
+@@ -1,15 +1,42 @@
+ <template>
+   <AppLayout>
+-    <div class="space-y-6">
++    <div class="yz-dashboard">
+       <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
+       <template v-else-if="stats">
+-        <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
+-        <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
+-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+-          <div class="lg:col-span-2"><UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" /></div>
+-          <div class="lg:col-span-1"><UserDashboardQuickActions /></div>
+-        </div>
++        <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate"
++          v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats"
++          @dateRangeChange="changePeriod" @granularityChange="loadCharts" @refresh="refreshAll">
++          <template #account>
++            <div v-if="!authStore.isSimpleMode" class="yz-wallet">
++              <div><span>{{ t('common.availableBalance') }}</span>
++                <RouterLink v-if="canPay" to="/orders">{{t('nav.myOrders')}} ›</RouterLink></div>
++              <strong>${{Number(user?.balance ?? 0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:8})}}</strong>
++              <div><span>{{t('dashboard.todayCost')}}　${{stats.today_actual_cost.toFixed(4)}}</span>
++                <RouterLink class="yz-fund" :to="canPay?'/purchase':'/redeem'">{{canPay?purchaseText:t('nav.redeem')}}</RouterLink>
++              </div>
++            </div>
++            <section class="card yz-key-entry">
++              <div><RouterLink class="font-semibold" to="/keys">{{ t('nav.apiKeys') }} ›</RouterLink>
++                <RouterLink class="btn btn-secondary btn-sm" to="/keys?create=1">+ {{ t('keys.createKey') }}</RouterLink>
++              </div>
++              <p class="my-3 text-sm">{{ t('common.active') }} {{stats.active_api_keys}} / {{stats.total_api_keys}}</p>
++              <EndpointPopover class="yz-endpoints" v-if="settings?.api_base_url || settings?.custom_endpoints?.length"
++                :api-base-url="settings.api_base_url || ''" :custom-endpoints="settings.custom_endpoints || []" />
++            </section>
++          </template>
++          <template #recent>
++            <UserDashboardRecentUsage :data="recentUsage" :loading="loadingUsage" :start-date="startDate" :end-date="endDate" />
++          </template>
++        </UserDashboardCharts>
++        <details class="card p-5" :open="!!platformQuotas?.length">
++          <summary class="cursor-pointer font-semibold">{{ zh ? '账户明细与平台额度' : 'Account details and platform quotas' }}</summary>
++          <UserDashboardStats :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
++        </details>
++        <UserDashboardQuickActions />
+       </template>
++      <div v-else role="alert" class="card p-6">{{t('usage.statsUnavailable')}}
++        <button class="btn btn-secondary" @click="refreshAll">{{t('common.refresh')}}</button>
++      </div>
+     </div>
+   </AppLayout>
+ </template>
+@@ -23,16 +50,63 @@ import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/t
+ import { getMyPlatformQuotas } from '@/api/user'
+ import { formatDateLocalInput } from '@/utils/format'
+ 
++import EndpointPopover from '@/components/keys/EndpointPopover.vue'
++import { useI18n } from 'vue-i18n'
++import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
++import { useAppStore } from '@/stores/app'
++import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
++const { t, locale } = useI18n()
++const zh = computed(() => locale.value !== 'en')
++const appStore = useAppStore()
++const settings = computed(() => appStore.cachedPublicSettings)
++const purchaseText = computed(() => {
++  const mode = resolveSiteBillingMode(settings.value)
++  return mode==='subscription_only' ? t('nav.subscribe') : mode==='recharge_only' ? t('nav.recharge') : t('nav.buySubscription')
++})
++const canPay = computed(() => isFeatureFlagEnabled(FeatureFlags.payment))
+ const authStore = useAuthStore(); const user = computed(() => authStore.user)
+ const stats = ref<UserStatsType | null>(null); const loading = ref(false); const loadingUsage = ref(false); const loadingCharts = ref(false)
+ const trendData = ref<TrendDataPoint[]>([]); const modelStats = ref<ModelStat[]>([]); const recentUsage = ref<UsageLog[]>([])
+ const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
+ 
+-const startDate = ref(formatDateLocalInput(new Date(Date.now() - 6 * 86400000))); const endDate = ref(formatDateLocalInput(new Date())); const granularity = ref('day')
++const startDate = ref(formatDateLocalInput(new Date(Date.now() - 13 * 86400000))); const endDate = ref(formatDateLocalInput(new Date())); const granularity = ref('day')
+ 
+ const loadStats = async () => { loading.value = true; try { await authStore.refreshUser(); stats.value = await usageAPI.getDashboardStats() } catch (error) { console.error('Failed to load dashboard stats:', error) } finally { loading.value = false } }
+-const loadCharts = async () => { loadingCharts.value = true; try { const res = await Promise.all([usageAPI.getDashboardTrend({ start_date: startDate.value, end_date: endDate.value, granularity: granularity.value as any }), usageAPI.getDashboardModels({ start_date: startDate.value, end_date: endDate.value })]); trendData.value = res[0].trend || []; modelStats.value = res[1].models || [] } catch (error) { console.error('Failed to load charts:', error) } finally { loadingCharts.value = false } }
+-const loadRecent = async () => { loadingUsage.value = true; try { const res = await usageAPI.getByDateRange(startDate.value, endDate.value); recentUsage.value = res.items.slice(0, 5) } catch (error) { console.error('Failed to load recent usage:', error) } finally { loadingUsage.value = false } }
++let chartRequest = 0, recentRequest = 0
++async function loadCharts() {
++  const id = ++chartRequest
++  loadingCharts.value = true
++  const range = { start_date: startDate.value, end_date: endDate.value }
++  try {
++    const [series, distribution] = await Promise.all([
++      usageAPI.getDashboardTrend({ ...range, granularity: granularity.value === 'hour' ? 'hour' : 'day' }),
++      usageAPI.getDashboardModels(range)
++    ])
++    if (id !== chartRequest) return
++    trendData.value = series.trend || []
++    modelStats.value = distribution.models || []
++  } catch {
++    if (id === chartRequest) {
++      trendData.value = []
++      modelStats.value = []
++      appStore.showError(t('usage.statsUnavailable'))
++    }
++  } finally { if (id === chartRequest) loadingCharts.value = false }
++}
++async function loadRecent() {
++  const id = ++recentRequest
++  loadingUsage.value = true
++  try {
++    const res = await usageAPI.getByDateRange(startDate.value, endDate.value)
++    if (id === recentRequest) recentUsage.value = res.items.slice(0, 5)
++  } catch {
++    if (id === recentRequest) {
++      recentUsage.value = []
++      appStore.showError(t('usage.statsUnavailable'))
++    }
++  } finally { if (id === recentRequest) loadingUsage.value = false }
++}
++function changePeriod() { void loadCharts(); void loadRecent() }
+ const loadPlatformQuotas = async () => { try { const data = await getMyPlatformQuotas(); platformQuotas.value = data.platform_quotas ?? [] } catch (error) { console.warn('Failed to load platform quotas:', error); platformQuotas.value = [] } }
+ const refreshAll = () => { loadStats(); loadCharts(); loadRecent(); loadPlatformQuotas() }
+ 
+diff --git a/frontend/src/views/user/KeysView.vue b/frontend/src/views/user/KeysView.vue
+index 32c316c71f270f47de41cfc374f824ff6df28b9d..65c9395989349e2a859b2b802f4eac51f214c53c 100644
+--- a/frontend/src/views/user/KeysView.vue
++++ b/frontend/src/views/user/KeysView.vue
+@@ -1,6 +1,6 @@
+ <template>
+   <AppLayout>
+-    <TablePageLayout>
++    <TablePageLayout class="yz-inventory" :class="{ 'yz-key-list': listMode }">
+       <template #filters>
+         <div class="flex flex-col gap-3">
+           <div class="flex flex-wrap items-center gap-3">
+@@ -23,7 +23,7 @@
+               @update:model-value="onStatusFilterChange"
+             />
+           </div>
+-          <EndpointPopover
++          <EndpointPopover class="yz-endpoints"
+             v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
+             :api-base-url="publicSettings?.api_base_url || ''"
+             :custom-endpoints="publicSettings?.custom_endpoints || []"
+@@ -48,7 +48,12 @@
+       </template>
+ 
+       <template #actions>
+-        <div class="flex justify-end gap-3">
++        <div class="yz-key-actions flex flex-wrap items-center justify-end gap-3">
++          <h1 class="mr-auto">{{ t('nav.apiKeys') }}</h1>
++          <div class="yz-choices">
++            <button type="button" :aria-pressed="listMode" @click="switchLayout(true)">{{locale === 'en'?'List':'列表'}}</button>
++            <button type="button" :aria-pressed="!listMode" @click="switchLayout(false)">{{locale === 'en'?'Table':'表格'}}</button>
++          </div>
+           <button
+             @click="loadApiKeys"
+             :disabled="loading"
+@@ -59,7 +64,7 @@
+           </button>
+           <div class="relative" ref="columnDropdownRef">
+             <button
+-              @click="showColumnDropdown = !showColumnDropdown"
++              @click="switchLayout(false); showColumnDropdown = !showColumnDropdown"
+               class="btn btn-secondary px-2 md:px-3"
+               :title="t('keys.columnSettings')"
+             >
+@@ -98,6 +103,7 @@
+ 
+       <template #table>
+         <DataTable
++          :list-fields="listMode ? ['name','key','group','usage','status'] : undefined"
+           :columns="columns"
+           :data="apiKeys"
+           :loading="loading"
+@@ -1201,14 +1207,19 @@
+ </template>
+ 
+ <script setup lang="ts">
+-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
++	import { nextTick, ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+ 	import { useI18n } from 'vue-i18n'
+ 	import { useAppStore } from '@/stores/app'
+ 	import { useOnboardingStore } from '@/stores/onboarding'
+ 	import { useClipboard } from '@/composables/useClipboard'
+ import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+ 
+-const { t } = useI18n()
++const { t, locale } = useI18n()
++const listMode = ref(true)
++function switchLayout(useList: boolean) {
++  listMode.value = useList
++  try { localStorage.setItem('youzi-key-layout', useList ? 'list' : 'table') } catch { /* Storage is optional */ }
++}
+ import { keysAPI, authAPI, usageAPI, userGroupsAPI } from '@/api'
+ import AppLayout from '@/components/layout/AppLayout.vue'
+ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+@@ -2108,8 +2119,24 @@ function formatResetTime(resetAt: string | null): string {
+ 
+ onMounted(() => {
+   loadSavedColumns()
++  try { listMode.value = localStorage.getItem('youzi-key-layout') !== 'table' } catch { /* in-memory */ }
+   loadApiKeys()
+-  loadGroups()
++  const intent = new URLSearchParams(window.location.search)
++  void loadGroups().then(async () => {
++    if (intent.get('create') !== '1' || showEditModal.value || showCreateModal.value) return
++    const requestedID = intent.get('group')
++    const match = groups.value.find(group => String(group.id) === requestedID)
++    if (requestedID && !match) {
++      appStore.showError(locale?.value === 'en' ? 'This group is unavailable. Choose an available group.' : '所选分组当前不可用，请重新选择。')
++      return
++    }
++    showCreateModal.value = true
++    await nextTick()
++    if (match && showCreateModal.value) {
++      selectCreateProvider(getKeyGroupProvider(match.platform))
++      formData.value.group_id = match.id
++    }
++  })
+   loadUserGroupRates()
+   loadPublicSettings()
+   document.addEventListener('click', closeGroupSelector)
+diff --git a/frontend/src/views/user/UsageView.vue b/frontend/src/views/user/UsageView.vue
+index 0d17f36607a1e92336daf23bb0b372f4f61aa647..0f6aaf90985e347af6391b6710c1bbac4098a725 100644
+--- a/frontend/src/views/user/UsageView.vue
++++ b/frontend/src/views/user/UsageView.vue
+@@ -1,14 +1,19 @@
+ <template>
+   <AppLayout>
+-    <div class="space-y-6">
+-      <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
+-
+-      <p v-else class="card p-4 text-sm text-gray-500" role="status">
+-        {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
+-      </p>
++    <div class="space-y-4 yz-history">
++      <h1 class="yz-title">{{ t('nav.usage') }}</h1>
++      <div class="yz-view-tabs">
++        <button :aria-pressed="!analysis && activeTab === 'usage'" class="tab" :class="{ 'tab-active': !analysis && activeTab === 'usage' }" @click="analysis = false; activeTab = 'usage'">
++          {{ t('usage.tabs.usage') }}
++        </button>
++        <button v-if="errorViewEnabled" :aria-pressed="!analysis && activeTab === 'errors'" class="tab"  :class="{ 'tab-active': !analysis && activeTab === 'errors' }" @click="analysis = false; switchToErrors()">
++          {{ t('usage.tabs.errors') }}
++        </button>
++        <button class="tab" :aria-pressed="analysis" @click="analysis = true; activeTab = 'usage'">{{locale === 'en' ? 'Analysis' : '用量分析'}}</button>
++      </div>
+ 
+       <div class="space-y-4">
+-        <div class="card p-4">
++        <div class="card p-4 yz-date">
+           <div class="flex flex-wrap items-center gap-4">
+             <div class="flex items-center gap-2">
+               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
+@@ -18,7 +23,7 @@
+                 @change="onDateRangeChange"
+               />
+             </div>
+-            <div class="ml-auto flex items-center gap-2">
++            <div v-if="analysis" class="ml-auto flex items-center gap-2">
+               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
+               <div class="w-28">
+                 <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+@@ -27,7 +32,7 @@
+           </div>
+         </div>
+ 
+-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
++        <div v-if="analysis" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+           <ModelDistributionChart
+             v-model:metric="modelDistributionMetric"
+             :model-stats="requestedModelStats"
+@@ -51,7 +56,7 @@
+           />
+         </div>
+ 
+-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
++        <div v-if="analysis" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+           <EndpointDistributionChart
+             v-model:source="endpointDistributionSource"
+             v-model:metric="endpointDistributionMetric"
+@@ -71,8 +76,11 @@
+         </div>
+       </div>
+ 
+-      <div class="card p-6">
+-        <div class="flex flex-wrap items-end justify-between gap-4">
++      <div class="card p-4 yz-query">
++        <button class="yz-filter-switch" type="button" @click="showFilters=!showFilters" :aria-expanded="showFilters">
++          {{locale==='en'?'Filters':'筛选条件'}}<Icon :name="showFilters?'chevronUp':'chevronDown'" size="sm"/>
++        </button>
++        <div class="yz-filter-wrap flex flex-wrap items-end justify-between gap-4" :class="{ 'yz-fold': !showFilters }">
+           <div v-if="activeTab === 'errors'" class="flex flex-1 flex-wrap items-end gap-4">
+             <div class="w-full sm:w-auto sm:min-w-[220px]">
+               <label class="input-label">{{ t('usage.errors.keyName') }}</label>
+@@ -172,16 +180,13 @@
+         </div>
+       </div>
+ 
+-      <div v-if="errorViewEnabled" class="flex gap-2 border-b border-gray-200 dark:border-dark-700">
+-        <button class="tab" :class="{ 'tab-active': activeTab === 'usage' }" @click="activeTab = 'usage'">
+-          {{ t('usage.tabs.usage') }}
+-        </button>
+-        <button class="tab" :class="{ 'tab-active': activeTab === 'errors' }" @click="switchToErrors">
+-          {{ t('usage.tabs.errors') }}
+-        </button>
+-      </div>
++      <UsageStatsCards class="yz-stats" v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
++
++      <p v-else class="card p-4 text-sm text-gray-500" role="status">
++        {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
++      </p>
+ 
+-      <template v-if="activeTab === 'usage'">
++      <template v-if="!analysis && activeTab === 'usage'">
+         <UsageTable
+           :data="usageLogs"
+           :loading="loading"
+@@ -206,7 +211,7 @@
+       </template>
+ 
+       <UserErrorRequestsTable
+-        v-else-if="errorViewEnabled"
++        v-else-if="!analysis && errorViewEnabled"
+         :rows="errorRows"
+         :total="errorTotal"
+         :loading="errorLoading"
+@@ -260,7 +265,9 @@ import type {
+ import type { Column } from '@/components/common/types'
+ import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
+ 
+-const { t } = useI18n()
++const { t, locale } = useI18n()
++const analysis = ref(false)
++const showFilters = ref(false)
+ const appStore = useAppStore()
+ 
+ type DistributionMetric = 'tokens' | 'actual_cost'
+@@ -352,7 +359,15 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
+   return Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24)) <= 1 ? 'hour' : 'day'
+ }
+ 
+-const defaultRange = getLast24HoursRangeDates()
++const defaultRange = (() => {
++  const query = new URLSearchParams(window.location.search)
++  const start = query.get('start_date')
++  const end = query.get('end_date')
++  const valid = (v: string | null): v is string => !!v && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)
++    && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v
++  if (valid(start) && valid(end) && start <= end && Date.parse(end)-Date.parse(start) <= 365*86400000) return {start, end}
++  return getLast24HoursRangeDates()
++})()
+ const startDate = ref(defaultRange.start)
+ const endDate = ref(defaultRange.end)
+ const granularity = ref<'day' | 'hour'>(getGranularityForRange(startDate.value, endDate.value))
+diff --git a/frontend/src/views/user/__tests__/KeysView.spec.ts b/frontend/src/views/user/__tests__/KeysView.spec.ts
+index 90478a3eb4766d7be4d6c77dd63c590181dc9853..61ea9b7144f61ca496b05801b07e8116d8c6a79b 100644
+--- a/frontend/src/views/user/__tests__/KeysView.spec.ts
++++ b/frontend/src/views/user/__tests__/KeysView.spec.ts
+@@ -679,6 +679,30 @@ describe('user KeysView column settings', () => {
+       getAvailableGroups.mockResolvedValue(availableGroups)
+     })
+ 
++    it('preselects a permitted group from the guide without creating a key', async () => {
++      window.history.replaceState({}, '', '/keys?create=1&group=2')
++      try {
++        const wrapper = await mountView()
++        await flushPromises()
++        expect(groupSelect(wrapper).props('modelValue')).toBe(2)
++        expect(optionIds(wrapper)).toEqual([2])
++        expect(keysAPI.create).not.toHaveBeenCalled()
++        wrapper.unmount()
++      } finally { window.history.replaceState({}, '', '/') }
++    })
++
++    it('does not silently substitute a different group for an unavailable group', async () => {
++      window.history.replaceState({}, '', '/keys?create=1&group=999')
++      try {
++        const wrapper = await mountView()
++        await flushPromises()
++        expect(wrapper.find('#key-form').exists()).toBe(false)
++        expect(showError).toHaveBeenCalledOnce()
++        expect(keysAPI.create).not.toHaveBeenCalled()
++        wrapper.unmount()
++      } finally { window.history.replaceState({}, '', '/') }
++    })
++
+     it('classifies all configured platforms and retains the complete table filter', async () => {
+       const wrapper = await openCreate()
+       expect(wrapper.findAll('input[name="key-provider"]')).toHaveLength(4)
+diff --git a/frontend/src/views/user/__tests__/UsageView.spec.ts b/frontend/src/views/user/__tests__/UsageView.spec.ts
+index fc2b2f40e4c8032c0a99b6114829930417eefbbd..e0026507916e3314dcdaf2d1ccdb543a973c5065 100644
+--- a/frontend/src/views/user/__tests__/UsageView.spec.ts
++++ b/frontend/src/views/user/__tests__/UsageView.spec.ts
+@@ -172,6 +172,20 @@ function mountUsageView() {
+ }
+ 
+ describe('user UsageView', () => {
++  it('uses the dashboard reporting period for the initial request and keeps it when switching views', async () => {
++    window.history.replaceState({}, '', '/usage?start_date=2026-12-01&end_date=2026-12-14')
++    try {
++      const wrapper = mountUsageView()
++      await flushPromises()
++      expect(query.mock.calls[0][0]).toMatchObject({ start_date:'2026-12-01', end_date:'2026-12-14' })
++      const views = wrapper.findAll('.yz-view-tabs button')
++      await views[views.length-1].trigger('click')
++      expect(views[views.length-1].attributes('aria-pressed')).toBe('true')
++      await views[0].trigger('click')
++      expect(query).toHaveBeenCalledTimes(1)
++      wrapper.unmount()
++    } finally { window.history.replaceState({}, '', '/') }
++  })
+   beforeEach(() => {
+     query.mockReset()
+     getStats.mockReset()
 diff --git a/frontend/src/youzi.css b/frontend/src/youzi.css
 new file mode 100644
 index 0000000000000000000000000000000000000000..fd2e9df6f30db8a0c7f0be1f7e858d42e81265e2
