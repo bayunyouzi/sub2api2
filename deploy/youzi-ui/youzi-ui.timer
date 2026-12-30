@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the Youzi UI against the deployed backend every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=15
+Unit=youzi-ui.service
+
+[Install]
+WantedBy=timers.target

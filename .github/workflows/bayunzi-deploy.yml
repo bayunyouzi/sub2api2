@@ -20,6 +20,7 @@ jobs:
       github.repository == 'bayunyouzi/sub2api2' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
+        !startsWith(github.event.workflow_run.head_commit.message, 'Install Youzi UI automation only (bootstrap 1f11761-bace225)') &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest

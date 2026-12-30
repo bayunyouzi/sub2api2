@@ -1,0 +1,15 @@
+[Unit]
+Description=Check the matching Youzi user frontend and recover an interrupted UI switch
+Wants=network-online.target
+After=network-online.target docker.service nginx.service sub2api-autodeploy.service
+ConditionPathExists=/opt/youzi-ui/state/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/youzi-ui
+ExecStart=/usr/bin/python3 -B /opt/youzi-ui/controller.py sync
+TimeoutStartSec=4min
+UMask=0077
+Nice=12
+IOSchedulingClass=idle

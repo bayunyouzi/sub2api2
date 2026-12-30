@@ -2,6 +2,8 @@ name: Build compatible Youzi web UI
 on:
   push:
     branches: [main, youzi-ui-automation]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -55,7 +57,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
