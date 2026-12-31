@@ -140,6 +140,24 @@ class Controller(unittest.TestCase):
         self.m['files']['x3.js']='0'*64
         with self.assertRaises(ValueError): ui.archive_files(self.blob,self.m,R)
 
+    def test_frontend_only_release_keeps_previous_console_and_backend_binding(self):
+        original = ui.baseline()
+        self.mock(ui,'baseline',lambda:original.replace(b'location ~ / {',b'location ~ ^/(?:keys)/?$ {'))
+        ui.stage(dict(self.m,scope='console-v1'),self.f)
+        ui.control('sync')
+        before = ui.CONF.read_bytes()
+        ui.stage(dict(self.m,scope='console-v1',entry='x2.js'),self.f,side_by_side=True)
+        target = ui.desired(R)
+        self.assertNotEqual(target,'console-'+R)
+        self.assertFalse(ui.compatible(target,S))
+        self.assertEqual(ui.desired(S),S)
+        ui.control('sync')
+        self.assertIn('x2.js',ui.CONF.read_text())
+        ui.control('rollback')
+        self.assertEqual(ui.CONF.read_bytes(),before)
+        ui.control('resume')
+        self.assertEqual(ui.read(ui.STATE)['active'],target)
+
     def test_download_and_revision(self):
         tag = 'youzi-web-'+R
         manifest = json.dumps(self.m).encode()

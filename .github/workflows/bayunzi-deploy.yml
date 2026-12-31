@@ -23,6 +23,7 @@ jobs:
         !startsWith(github.event.workflow_run.head_commit.message, 'Install Youzi UI automation only (bootstrap 1f11761-bace225)') &&
         !startsWith(github.event.workflow_run.head_commit.message, 'Publish approved Youzi layout only (0.2.33 BLvOoZxx)') &&
         !startsWith(github.event.workflow_run.head_commit.message, 'Publish Youzi admin and user console only (6a467ddf MFpBBaab)') &&
+        !startsWith(github.event.workflow_run.head_commit.message, 'Publish usage cache hit rate UI only (6a467ddf WnCvIwWv)') &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest

@@ -1,5 +1,60 @@
+diff --git a/frontend/src/components/admin/usage/UsageStatsCards.vue b/frontend/src/components/admin/usage/UsageStatsCards.vue
+index 739ff7801136b2994d856f94133e3745fb8232c2..4364e2af7d45f0d70d31565f871b7a1ee0ee71c6 100644
+--- a/frontend/src/components/admin/usage/UsageStatsCards.vue
++++ b/frontend/src/components/admin/usage/UsageStatsCards.vue
+@@ -12,9 +12,16 @@
+     </div>
+     <div class="card p-4 flex items-center gap-3">
+       <div class="rounded-lg bg-amber-100 p-2 dark:bg-amber-900/30 text-amber-600"><svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" /></svg></div>
+-      <div>
++      <div class="min-w-0">
+         <p class="text-xs font-medium text-gray-500">{{ t('usage.totalTokens') }}</p>
+-        <p class="text-xl font-bold">{{ formatTokens(stats?.total_tokens || 0) }}</p>
++        <div class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 tabular-nums">
++          <p class="text-xl font-bold">{{ formatTokens(stats?.total_tokens || 0) }}</p>
++          <span data-testid="summary-cache-rate" :title="t('usage.cacheRateHint')"
++                class="inline-flex items-baseline gap-1.5 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
++            {{ t('usage.cacheRate') }}
++            <strong class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ cacheRate }}</strong>
++          </span>
++        </div>
+         <p class="flex flex-wrap items-center gap-x-1 text-xs text-gray-500">
+           <span>{{ t('usage.in') }}: {{ formatTokens(stats?.total_input_tokens || 0) }}</span>
+           <span>/</span>
+@@ -52,6 +59,11 @@
+                 {{ formatTokens(stats?.total_cache_read_tokens || 0) }}
+               </span>
+             </span>
++            <span class="mt-2 flex items-center justify-between gap-3 border-t border-gray-600 pt-2 text-gray-100">
++              <span>{{ t('usage.cacheHitRate') }}</span>
++              <span class="tabular-nums">{{ cacheRate }}</span>
++            </span>
++            <span class="mt-1 block whitespace-normal text-xs text-gray-300">{{ t('usage.cacheRateHint') }}</span>
+           </HelpTooltip>
+         </p>
+       </div>
+@@ -93,6 +105,7 @@ import type { AdminUsageStatsResponse } from '@/api/admin/usage'
+ import type { UsageStatsResponse } from '@/types'
+ import Icon from '@/components/icons/Icon.vue'
+ import HelpTooltip from '@/components/common/HelpTooltip.vue'
++import { formatPromptCache } from '@/utils/promptCache'
+ 
+ const props = withDefaults(defineProps<{
+   stats: (AdminUsageStatsResponse | UsageStatsResponse) | null
+@@ -104,6 +117,11 @@ const props = withDefaults(defineProps<{
+ })
+ 
+ const { t } = useI18n()
++const cacheRate = computed(() => formatPromptCache(
++  props.stats?.total_input_tokens,
++  props.stats?.total_cache_read_tokens,
++  props.stats?.total_cache_creation_tokens
++))
+ 
+ const totalAccountCost = computed(() => {
+   const stats = props.stats as (AdminUsageStatsResponse & { total_account_cost?: number }) | null
 diff --git a/frontend/src/components/admin/usage/UsageTable.vue b/frontend/src/components/admin/usage/UsageTable.vue
-index ec9db7b12cc891dd3eef1968b43d2ff814624679..a38beb85edc16d20da52bca53a7d3e431de5d2b3 100644
+index ec9db7b12cc891dd3eef1968b43d2ff814624679..b7961bec9902a9f18b241f2410ebeee9bfed9b8e 100644
 --- a/frontend/src/components/admin/usage/UsageTable.vue
 +++ b/frontend/src/components/admin/usage/UsageTable.vue
 @@ -18,6 +18,7 @@
@@ -10,7 +65,38 @@ index ec9db7b12cc891dd3eef1968b43d2ff814624679..a38beb85edc16d20da52bca53a7d3e43
          :columns="columns"
          :data="data"
          :loading="loading"
-@@ -617,6 +618,7 @@ import type { AdminUsageLog } from '@/types'
+@@ -193,6 +194,11 @@
+                   <span v-if="row.cache_ttl_overridden" :title="t('usage.cacheTtlOverriddenHint')" class="inline-flex items-center rounded px-1 py-px text-[10px] font-medium leading-tight bg-rose-100 text-rose-600 ring-1 ring-inset ring-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:ring-rose-500/30 cursor-help">R</span>
+                 </div>
+               </div>
++              <div data-testid="row-cache-rate" :title="t('usage.cacheRateHint')"
++                   class="flex items-baseline gap-1.5 text-xs tabular-nums text-gray-500 dark:text-gray-400">
++                <span>{{ t('usage.cacheRate') }}</span>
++                <span class="font-medium text-gray-800 dark:text-gray-200">{{ formatPromptCache(row.input_tokens, row.cache_read_tokens, row.cache_creation_tokens) }}</span>
++              </div>
+               <div v-if="hasImageInputTokens(row)" class="flex items-center gap-2">
+                 <div class="inline-flex items-center gap-1">
+                   <svg class="h-3.5 w-3.5 text-fuchsia-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+@@ -409,6 +415,10 @@
+               <span class="text-gray-400">{{ t('admin.usage.cacheReadTokens') }}</span>
+               <span class="font-medium text-white">{{ tokenTooltipData.cache_read_tokens.toLocaleString() }}</span>
+             </div>
++            <div v-if="tokenTooltipData" class="flex items-center justify-between gap-4">
++              <span class="text-gray-400">{{ t('usage.cacheHitRate') }}</span>
++              <span class="font-medium text-white">{{ formatPromptCache(tokenTooltipData.input_tokens, tokenTooltipData.cache_read_tokens, tokenTooltipData.cache_creation_tokens) }}</span>
++            </div>
+           </div>
+           <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
+             <span class="text-gray-400">{{ t('usage.totalTokens') }}</span>
+@@ -566,6 +576,7 @@ import { useAppStore } from '@/stores/app'
+ import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } from '@/utils/format'
+ import { getTooltipPosition } from '@/utils/floatingPanel'
+ import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
++import { formatPromptCache } from '@/utils/promptCache'
+ import { formatTokenPricePerMillion } from '@/utils/usagePricing'
+ import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
+ import { resolveUsageRequestType } from '@/utils/usageRequestType'
+@@ -617,6 +628,7 @@ import type { AdminUsageLog } from '@/types'
  import type { Column } from '@/components/common/types'
  
  interface Props {
@@ -18,8 +104,90 @@ index ec9db7b12cc891dd3eef1968b43d2ff814624679..a38beb85edc16d20da52bca53a7d3e43
    data: AdminUsageLog[]
    loading?: boolean
    columns: Column[]
+diff --git a/frontend/src/components/admin/usage/__tests__/UsageStatsCards.spec.ts b/frontend/src/components/admin/usage/__tests__/UsageStatsCards.spec.ts
+index 7ae15d88b4051fbd9e1bd86d1988084a32e282a5..60fe5c6ced697f2a9672863ef524c3501429659e 100644
+--- a/frontend/src/components/admin/usage/__tests__/UsageStatsCards.spec.ts
++++ b/frontend/src/components/admin/usage/__tests__/UsageStatsCards.spec.ts
+@@ -44,6 +44,21 @@ const stats = {
+ }
+ 
+ describe('UsageStatsCards', () => {
++  it('uses the filtered prompt totals, excluding output tokens, and updates with filters', async () => {
++    const wrapper = mount(UsageStatsCards, {
++      props: { stats },
++      global: { stubs: { Icon: true, Teleport: true } },
++    })
++    const label = () => wrapper.get('[data-testid="summary-cache-rate"] strong').text()
++    expect(label()).toBe('16.42%')
++    await wrapper.setProps({ stats: { ...stats, total_input_tokens: 0, total_cache_creation_tokens: 0,
++      total_cache_read_tokens: 50, total_cache_tokens: 50, total_output_tokens: 700, total_tokens: 750 } })
++    expect(label()).toBe('100%')
++    await wrapper.setProps({ stats: null })
++    expect(label()).toBe('—')
++    wrapper.unmount()
++  })
++
+   it('shows cache token breakdown values', () => {
+     const wrapper = mount(UsageStatsCards, {
+       props: {
+diff --git a/frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts b/frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts
+index 87a0fb8afad3ba8e26a3113d1d68a9fdcee5cf8b..a7663c05930942e68fc94e11c35d1b0caef7cfe5 100644
+--- a/frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts
++++ b/frontend/src/components/admin/usage/__tests__/UsageTable.spec.ts
+@@ -148,6 +148,25 @@ const baseImageRow = {
+ }
+ 
+ describe('admin UsageTable tooltip', () => {
++  it('shows a separate cache rate on each token row, excluding output and TTL sub-buckets', async () => {
++    const text = { ...baseImageRow, image_count: 0, billing_mode: 'token', input_tokens: 200,
++      cache_read_tokens: 600, cache_creation_tokens: 200, cache_creation_1h_tokens: 200, output_tokens: 4000 }
++    const wrapper = mount(UsageTable, {
++      props: { data: [text, { ...text, request_id: 'cold', cache_read_tokens: 0 },
++        { ...baseImageRow, request_id: 'image' }], loading: false, columns: [] },
++      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
++    })
++    try {
++      const cells = wrapper.findAll('[data-testid="row-cache-rate"]')
++      expect(cells).toHaveLength(2)
++      expect(cells[0].text()).toContain('60%')
++      expect(cells[1].text()).toContain('0%')
++      await wrapper.find('.group.relative').trigger('mouseenter')
++      await nextTick()
++      expect(wrapper.get('.fixed').text()).toContain('60%')
++    } finally { wrapper.unmount() }
++  })
++
+   it('shows the two OpenAI cache-write buckets without Anthropic lifetime labels', async () => {
+     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', cache_creation_tokens: 2399, cache_creation_30m_tokens: 9, cache_creation_12h_tokens: 2390 }
+     const wrapper = mount(UsageTable, {
+diff --git a/frontend/src/components/charts/TokenUsageTrend.vue b/frontend/src/components/charts/TokenUsageTrend.vue
+index 871989953ca92db8d1739406b52218137d1be3a5..0cd3b359f46a3aa8c4a7ca8075eff60b5e1e9063 100644
+--- a/frontend/src/components/charts/TokenUsageTrend.vue
++++ b/frontend/src/components/charts/TokenUsageTrend.vue
+@@ -20,6 +20,7 @@
+ 
+ <script setup lang="ts">
+ import { computed } from 'vue'
++import { promptCachePercent } from '@/utils/promptCache'
+ import { useI18n } from 'vue-i18n'
+ import {
+   Chart as ChartJS,
+@@ -108,10 +109,9 @@ const chartData = computed(() => {
+       },
+       {
+         label: 'Cache Hit Rate',
+-        data: props.trendData.map((d) => {
+-          const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
+-          return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
+-        }),
++        data: props.trendData.map((d) =>
++          promptCachePercent(d.input_tokens, d.cache_read_tokens, d.cache_creation_tokens) ?? 0
++        ),
+         borderColor: chartColors.value.cacheHitRate,
+         backgroundColor: `${chartColors.value.cacheHitRate}20`,
+         borderDash: [5, 5],
 diff --git a/frontend/src/components/common/DataTable.vue b/frontend/src/components/common/DataTable.vue
-index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5c0435a04 100644
+index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..41feb65aa99be144cea55dd3bd5712a3639ebfe4 100644
 --- a/frontend/src/components/common/DataTable.vue
 +++ b/frontend/src/components/common/DataTable.vue
 @@ -1,5 +1,5 @@
@@ -197,7 +365,7 @@ index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5
    async (isDesktop) => {
      detachDesktopTableTracking()
      if (!isDesktop) return
-@@ -704,7 +744,79 @@ const sortedData = computed(() => {
+@@ -704,7 +744,83 @@ const sortedData = computed(() => {
      .map(item => item.row)
  })
  
@@ -213,6 +381,10 @@ index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5
 +  message:185, client_ip:135, category:124, type:80, platform:92, key_name:120
 +}
 +function widthFor(key:string) {
++  if (props.fit==='admin-usage' && available.value<900) {
++    const compact: Record<string,number> = {user:138, model:121, created_at:122, tokens:149, cost:106}
++    if (compact[key]) return compact[key]
++  }
 +  if(props.fit==='admin' || props.fit==='admin-usage'){
 +    const adminWidths:Record<string,number>={
 +      email:218,user:188,username:132,name:193,id:74,select:46,groups:170,group:165,concurrency:124,
@@ -237,7 +409,7 @@ index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5
 +  errors:['model','status','created_at','message','category','key_name','group'],
 +  orders:['id','status','amount','actions','created_at'],
 +  admin:['select','actions','email','name','code','title','user','actor','capacity','concurrency','balance','status','enabled','schedulable','account_count','platform_type','type','action','value','group','rate_multiplier','usage','groups','created_at'],
-+  'admin-usage':['user','model','created_at','cost','tokens','account','api_key','latency','group','stream','billing_mode','endpoint']
++  'admin-usage':['user','model','tokens','created_at','cost','account','api_key','latency','group','stream','billing_mode','endpoint']
 +}
 +const packed = computed(() => {
 +  if(!props.fit || !renderDesktopTable.value) return {main:props.columns,extra:[]}
@@ -278,7 +450,7 @@ index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5
  const selectedKeySet = computed(() => new Set(props.selectedKeys))
  const visibleRowKeys = computed(() =>
    (sortedData.value ?? []).map((row, index) => resolveRowKey(row, index))
-@@ -754,7 +866,7 @@ const toggleAllVisible = (checked: boolean) => {
+@@ -754,7 +870,7 @@ const toggleAllVisible = (checked: boolean) => {
  // 是否启用虚拟化:仅桌面端且行数超过阈值时开启。小列表全量渲染,彻底绕开虚拟器的
  // 估算/测量/滚动补偿链路,消除可变行高导致的滚动抖动。
  const shouldVirtualize = computed(() =>
@@ -287,7 +459,7 @@ index 2e910c09ac501fae15ba2308765cd67a3aee7aa3..8a8ea2ce1f7bff47e7fca86ce2f9dfe5
  )
  
  const rowVirtualizer = useVirtualizer(computed(() => ({
-@@ -855,6 +967,7 @@ const hasSelectColumn = computed(() => {
+@@ -855,6 +971,7 @@ const hasSelectColumn = computed(() => {
  // 生成固定列的 CSS 类
  const getStickyColumnClass = (column: Column, index: number) => {
    const classes: string[] = []
@@ -1919,6 +2091,19 @@ index 0000000000000000000000000000000000000000..362c66dd5042ba5932fefffcaf829ee0
 +  onUnmounted(()=>{begin();document.removeEventListener('visibilitychange',visibility)})
 +  return {seconds,sampledAt,series,problem,pending,total,active,begin,accept}
 +}
+diff --git a/frontend/src/i18n/locales/en/dashboard.ts b/frontend/src/i18n/locales/en/dashboard.ts
+index 6fc654dc816809352daa1c6868e15dad4ba815db..613df7da862cb206bcd5d813442c3b326839f9cc 100644
+--- a/frontend/src/i18n/locales/en/dashboard.ts
++++ b/frontend/src/i18n/locales/en/dashboard.ts
+@@ -419,6 +419,8 @@ export default {
+     cacheHit: 'Cache hit',
+     cacheCreate: 'Cache create',
+     cacheHitRate: 'Cache hit rate',
++    cacheRate: 'Cache hit rate',
++    cacheRateHint: 'Cache reads ÷ (input + cache reads + cache writes). Output tokens are excluded.',
+     inputTokenPrice: 'Input price',
+     outputTokenPrice: 'Output price',
+     perMillionTokens: '/ 1M tokens',
 diff --git a/frontend/src/i18n/locales/en/landing.ts b/frontend/src/i18n/locales/en/landing.ts
 index 7664fe6ecafc89f48edd62d95a31249c537f1012..2323a72ba087c5dc44c1f5f6c3a40ce05209ad94 100644
 --- a/frontend/src/i18n/locales/en/landing.ts
@@ -1961,6 +2146,19 @@ index 7664fe6ecafc89f48edd62d95a31249c537f1012..2323a72ba087c5dc44c1f5f6c3a40ce0
        supported: 'Supported',
        soon: 'Soon',
        claude: 'Claude',
+diff --git a/frontend/src/i18n/locales/zh/dashboard.ts b/frontend/src/i18n/locales/zh/dashboard.ts
+index 83dcb1360ed1d859103ac07bf177fcefd6b46a40..1799e6f37e0486428148a861a260338cf68f31c4 100644
+--- a/frontend/src/i18n/locales/zh/dashboard.ts
++++ b/frontend/src/i18n/locales/zh/dashboard.ts
+@@ -424,6 +424,8 @@ export default {
+     cacheHit: '缓存命中',
+     cacheCreate: '缓存创建',
+     cacheHitRate: '缓存命中率',
++    cacheRate: '缓存率',
++    cacheRateHint: '缓存读取 ÷（输入 + 缓存读取 + 缓存创建），不含输出 Token。',
+     inputTokenPrice: '输入单价',
+     outputTokenPrice: '输出单价',
+     perMillionTokens: '/ 1M Token',
 diff --git a/frontend/src/i18n/locales/zh/landing.ts b/frontend/src/i18n/locales/zh/landing.ts
 index d06a774fbeca4bb221daaaf0f8aed9b15fc65360..fa0dd5558981a0b34abec254175a704b1ff245f2 100644
 --- a/frontend/src/i18n/locales/zh/landing.ts
@@ -2017,10 +2215,10 @@ index cafdeefd5fe602ab114cd51a5b32939536a9108c..36ba7173a68930afd8a675b41565be70
    // iOS Safari 在输入框字号小于 16px 时聚焦会自动放大页面，且失焦后不会恢复。
 diff --git a/frontend/src/styles/wide-tables.css b/frontend/src/styles/wide-tables.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..461efff36569ec9a63dadf759c3419fd5869bf5e
+index 0000000000000000000000000000000000000000..b9389fa421118c326bd802b7b73c7182a4592156
 --- /dev/null
 +++ b/frontend/src/styles/wide-tables.css
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,215 @@
 +/* A single directory surface, with filters and a sampling toolbar above the rows. */
 +.yz-inventory{--good:#10724c;--danger:#b63238;--warning:#945700}
 +.dark .yz-inventory{--good:#79dab3;--danger:#ff9f9f;--warning:#f8b965}
@@ -2228,12 +2426,20 @@ index 0000000000000000000000000000000000000000..461efff36569ec9a63dadf759c3419fd
 +.yz-workspace .yz-dashboard .yz-lower th:nth-child(3){width:18%}
 +.yz-workspace .yz-dashboard .yz-lower td:first-child{text-overflow:clip;overflow:visible}
 +@media(max-width:1310px){.yz-workspace .yz-dashboard .yz-lower table{font-size:11px}}
++/* The usage date picker lives at the right edge of the workspace. */
++@media(min-width:1024px){
++ .yz-workspace .yz-history .yz-date .date-picker-dropdown{left:auto;right:0}
++}
++@media(max-width:540px){
++ .yz-workspace :is(.yz-history .yz-date,.yz-admin-usage) .date-picker-dropdown{position:fixed;left:4vw;right:4vw;top:20vh;min-width:0;max-height:70vh;overflow-y:auto}
++ .yz-workspace :is(.yz-history .yz-date,.yz-admin-usage) .date-picker-dropdown input{min-width:0;max-width:100%}
++}
 diff --git a/frontend/src/styles/youzi-admin.css b/frontend/src/styles/youzi-admin.css
 new file mode 100644
-index 0000000000000000000000000000000000000000..6390a58b85da8971ae1b4b4dfa98096e8b63592e
+index 0000000000000000000000000000000000000000..c6d353edaf9f4d07369048eda1566f549209632b
 --- /dev/null
 +++ b/frontend/src/styles/youzi-admin.css
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,150 @@
 +/* Administrator views retain upstream controls, quotas and status colours. */
 +.yz-admin-marker{display:flex;align-items:center;gap:12px;border-left:1px solid var(--line);margin-left:12px;padding-left:20px;font-size:14px;white-space:nowrap;color:var(--muted)}
 +.yz-admin .yz-row .yz-admin-sidebar{top:calc(var(--bar) + 1px + var(--preview-offset,0px));width:var(--nav-size);transition:none;bottom:0;height:auto;min-width:0;background:var(--paper)}
@@ -2374,6 +2580,15 @@ index 0000000000000000000000000000000000000000..6390a58b85da8971ae1b4b4dfa98096e
 + .yz-console .yz-admin-charts div:has(>.max-h-48.overflow-auto),.yz-console .yz-admin-usage div:has(>.max-h-48.overflow-auto){flex-direction:column}
 + .yz-console .yz-admin-charts .max-h-48.overflow-auto,.yz-console .yz-admin-usage .max-h-48.overflow-auto{flex:auto}
 + .yz-console .yz-admin-usage .yz-panel-switch{order:2}
++}
++@media(min-width:768px) {
++ .yz-admin-usage .yz-usage-filters{padding:14px 16px}
++ .yz-usage-filters>div.flex{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
++ .yz-usage-filters>div.flex>div:first-child{display:grid;grid-template-columns:repeat(auto-fit,minmax(156px,1fr));gap:10px 12px}
++ .yz-usage-filters>div.flex>div:first-child>div{width:100%;min-width:0}
++}
++@media(min-width:1200px) and (max-width:1950px){
++ .yz-usage-filters>div.flex>div:first-child{grid-template-columns:repeat(5,minmax(0,1fr))}
 +}
 diff --git a/frontend/src/styles/youzi-workspace.css b/frontend/src/styles/youzi-workspace.css
 new file mode 100644
@@ -2583,6 +2798,53 @@ index 0000000000000000000000000000000000000000..c3e789cbd13adcca711a5f3fccc330bb
 +@media(min-width:1024px) and (max-height:790px){
 + .wide-nav a,.wide-nav .wide-collapse{min-height:36px;padding-block:5px}
 + .wide-nav .wide-section+.wide-section{margin-top:8px;padding-top:8px}
++}
+diff --git a/frontend/src/utils/__tests__/promptCache.spec.ts b/frontend/src/utils/__tests__/promptCache.spec.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..88941f6e777539c9234b8e33aac7cafa0ab67f6d
+--- /dev/null
++++ b/frontend/src/utils/__tests__/promptCache.spec.ts
+@@ -0,0 +1,18 @@
++import { describe, expect, it } from 'vitest'
++import { formatPromptCache, promptCachePercent } from '../promptCache'
++
++describe('prompt token cache hit rate', () => {
++  it('distinguishes an empty prompt or invalid counts from a zero-hit request', () => {
++    expect(formatPromptCache(0, 0, 0)).toBe('—')
++    expect(formatPromptCache(400, undefined, 0)).toBe('—')
++    expect(formatPromptCache(-1, 0, 2)).toBe('—')
++    expect(formatPromptCache(0, 0, 120)).toBe('0%')
++    expect(formatPromptCache(40, 0, 0)).toBe('0%')
++  })
++  it('uses raw counts and only rounds for display', () => {
++    expect(promptCachePercent(500, 1500, 0)).toBe(75)
++    expect(formatPromptCache(1, 2, 0)).toBe('66.67%')
++    expect(formatPromptCache(100000, 1, 0)).toBe('<0.01%')
++    expect(formatPromptCache(1, 100000, 0)).toBe('>99.99%')
++  })
++})
+diff --git a/frontend/src/utils/promptCache.ts b/frontend/src/utils/promptCache.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..30f5d63e7d9af7af3e5dac8e2663fafd2381f244
+--- /dev/null
++++ b/frontend/src/utils/promptCache.ts
+@@ -0,0 +1,17 @@
++// Prompt input, cache writes and cache reads are disjoint in Sub2API.
++// The server already includes each TTL bucket in the total cache writes.
++export function promptCachePercent(input?: number, read?: number, created?: number): number | null {
++  if (input == null || read == null || created == null ||
++      !Number.isFinite(input) || !Number.isFinite(read) || !Number.isFinite(created) ||
++      input < 0 || read < 0 || created < 0) return null
++  const prompt = input + read + created
++  return prompt > 0 ? (read / prompt) * 100 : null
++}
++
++export function formatPromptCache(input?: number, read?: number, created?: number): string {
++  const percent = promptCachePercent(input, read, created)
++  if (percent === null) return '—'
++  if (percent > 0 && percent < 0.01) return '<0.01%'
++  if (percent > 99.99 && percent < 100) return '>99.99%'
++  return Number(percent.toFixed(2)) + '%'
 +}
 diff --git a/frontend/src/views/HomeView.vue b/frontend/src/views/HomeView.vue
 index bde794ba0b5c96af1cba42b4881d2f9cee68dc0e..fbfe54699c4c67c5ca83eacfe305461eb919e29c 100644
@@ -3448,7 +3710,7 @@ index 5bbc742445451e4b5d29c87f0d3450a0f60ea655..993d7d665306854c47ab581b8648700b
            :data="subscriptions"
            :loading="loading"
 diff --git a/frontend/src/views/admin/UsageView.vue b/frontend/src/views/admin/UsageView.vue
-index ae5b7dff333b53295b22b7773c0e65b0cb4cd27b..ed7b0a3c94c9fa9e68cbf5d70f93141a631d691c 100644
+index ae5b7dff333b53295b22b7773c0e65b0cb4cd27b..ce0e4a7e3010bd51650decce2868363fca83de37 100644
 --- a/frontend/src/views/admin/UsageView.vue
 +++ b/frontend/src/views/admin/UsageView.vue
 @@ -1,7 +1,7 @@
@@ -3491,6 +3753,15 @@ index ae5b7dff333b53295b22b7773c0e65b0cb4cd27b..ed7b0a3c94c9fa9e68cbf5d70f93141a
            <EndpointDistributionChart
              v-model:source="endpointDistributionSource"
              v-model:metric="endpointDistributionMetric"
+@@ -83,7 +88,7 @@
+           </button>
+         </div>
+ 
+-        <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
++        <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="yz-usage-filters border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
+           <template #after-reset>
+             <div v-if="activeTab !== 'ranking'" class="relative" ref="columnDropdownRef">
+               <button
 @@ -123,7 +128,7 @@
          </UsageFilters>
  

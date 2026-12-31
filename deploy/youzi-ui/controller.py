@@ -211,7 +211,7 @@ def download(sha):
     return meta, archive_files(asset('assets.tar.gz', MAX), meta, sha)
 
 
-def stage(meta, files):
+def stage(meta, files, *, side_by_side=False):
     need(PUBLIC.resolve() == PUBLIC and PUBLIC.is_dir() and not PUBLIC.stat().st_mode & 0o022,
          'Unexpected public directory')
     for name, content in files.items():
@@ -222,14 +222,27 @@ def stage(meta, files):
         else:
             atomic(dest, content, 0o644)
     name = ('console-' if meta.get('scope')=='console-v1' else '') + meta['revision']
+    if side_by_side:
+        validate(meta, meta['revision'])
+        need(meta.get('scope') == 'console-v1', 'Expected a console release')
+        name += '-' + meta['sha256'][:16]
     write(DATA / (name+'.json'), meta)
+    if side_by_side:
+        config_for(name)
+        write(DATA / ('preferred-'+meta['revision']+'.json'), name)
 
 
 def compatible(revision, sha):
-    return revision in (STOCK, sha, 'console-'+sha) or (revision == LAYOUT and sha == BASE)
+    return (revision in (STOCK, sha, 'console-'+sha) or (revision == LAYOUT and sha == BASE)
+            or bool(re.fullmatch('console-'+re.escape(sha)+'-[0-9a-f]{16}',revision or '')))
 
 
 def desired(sha):
+    selection = DATA / ('preferred-'+sha+'.json')
+    if selection.is_file():
+        selected = read(selection)
+        need(re.fullmatch('console-'+re.escape(sha)+'-[0-9a-f]{16}',selected), 'Wrong UI selection')
+        return selected
     if (DATA / ('console-'+sha+'.json')).is_file():
         return 'console-'+sha
     if sha == BASE and (DATA / (BASE+'.json')).exists():
@@ -245,10 +258,11 @@ def config_for(revision):
         return b, re.search(rb'<script type="module" crossorigin src="/youzi-ui/v1/([\w.-]+.js)"', b)[1].decode()
     if revision == LAYOUT:
         revision = BASE
-    sha = revision.removeprefix('console-')
-    need(REV.fullmatch(sha), 'Bad deployment ID')
+    sha, sep, build = revision.removeprefix('console-').partition('-')
+    need(REV.fullmatch(sha) and compatible(revision,sha), 'Bad deployment ID')
     meta = read(DATA / (revision+'.json'))
     validate(meta, sha)
+    need(not sep or build == meta['sha256'][:16], 'Wrong UI build')
     need(revision.startswith('console-') == (meta.get('scope')=='console-v1'), 'UI scope mismatch')
     for n, h in meta['files'].items():
         f = PUBLIC / n
