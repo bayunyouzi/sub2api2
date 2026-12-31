@@ -16,7 +16,7 @@ def smoke(directory):
     meta = ui.read(directory / 'web.json')
     sha = meta['revision']
     assets = ui.archive_files((directory / 'assets.tar.gz').read_bytes(), meta, sha)
-    template = ui.CONF.read_bytes()
+    template = ui.baseline()
     ui.need(ui.digest(template)==ui.BOOT_HASH, 'Expected production baseline for installation test')
     with tempfile.TemporaryDirectory(dir='/var/tmp',prefix='youzi-check-') as tmp:
         root = Path(tmp)

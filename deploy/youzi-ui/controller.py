@@ -28,6 +28,17 @@ SITE = Path('/etc/nginx/sites-available/zeabur-migration.conf')
 PUBLIC = Path('/var/www/youzi-web/youzi-ui/v1')
 HOST = 'ai.bayunzi.shop'
 STOCK = 'stock'
+ADMIN_ROUTES = (
+    'admin', 'admin/dashboard', 'admin/ops', 'admin/audit-logs', 'admin/users',
+    'admin/groups', 'admin/channels', 'admin/channels/pricing', 'admin/channels/monitor',
+    'admin/subscriptions', 'admin/accounts', 'admin/plugins', 'admin/announcements',
+    'admin/proxies', 'admin/redeem', 'admin/promo-codes', 'admin/settings',
+    'admin/risk-control', 'admin/prompt-audit', 'admin/usage', 'admin/affiliates',
+    'admin/affiliates/invites', 'admin/affiliates/rebates', 'admin/affiliates/transfers',
+    'admin/orders/dashboard', 'admin/orders', 'admin/orders/plans'
+)
+ADMIN_MARK = '# Youzi console v1\n'
+
 # Two approved interfaces share the original 0.2.33 backend. Keep their
 # configuration IDs distinct so rollback restores the preceding custom UI.
 LAYOUT = 'layout-' + BASE
@@ -96,9 +107,11 @@ def get(path):
 
 def check(entry=None):
     need(get('/health')[0] == 200, 'Backend is not healthy')
-    for url in ('/home', '/login', '/keys', '/usage', '/purchase', '/dashboard', '/admin/dashboard'):
+    console = bool(entry and CONF.read_text().startswith(ADMIN_MARK))
+    for url in ('/home', '/login', '/keys', '/usage', '/purchase', '/dashboard',
+                '/admin/dashboard', '/admin/users', '/admin/accounts', '/admin/usage', '/admin/settings'):
         status, html = get(url)
-        custom = entry and not url.startswith('/admin/')
+        custom = entry and (console or not url.startswith('/admin/'))
         want = PREFIX + entry if custom else '/assets/'
         need(status == 200 and 'window.__APP_CONFIG__' in html and
              html.count('<script type="module" crossorigin src="') == 1 and
@@ -112,7 +125,7 @@ def check(entry=None):
             need(status == 200 and len(js) > 1000 and not js.startswith('<'), 'Module unavailable')
     status, settings = get('/api/v1/settings/public')
     need(status == 200 and json.loads(settings).get('code') == 0, 'Public settings check failed')
-    for url in ('/api/v1/keys', '/v1/models'):
+    for url in ('/api/v1/keys', '/v1/models', '/api/v1/admin/users'):
         need(get(url)[0] in (401, 403), 'Unexpected anonymous response at ' + url)
 
 
@@ -128,6 +141,10 @@ def render(meta):
         # Keep immutable assets usable for browser tabs already open.
         return template.split('location ~', 1)[0].encode()
     validate(meta, meta["revision"])
+    if meta.get('scope') == 'console-v1':
+        needle = 'location ~ ^/(?:'
+        need(template.count(needle)==1, 'Unexpected route matcher')
+        template = ADMIN_MARK + template.replace(needle, needle+'|'.join(ADMIN_ROUTES)+'|',1)
     links = ''.join('<link rel="'+kind+'" crossorigin href="'+PREFIX+file+'">'
                     for key, kind in (('preload', 'modulepreload'), ('styles', 'stylesheet'))
                     for file in meta[key])
@@ -204,14 +221,17 @@ def stage(meta, files):
             need(digest(dest.read_bytes()) == meta["files"][name], 'Existing asset collision')
         else:
             atomic(dest, content, 0o644)
-    write(DATA / (meta['revision']+'.json'), meta)
+    name = ('console-' if meta.get('scope')=='console-v1' else '') + meta['revision']
+    write(DATA / (name+'.json'), meta)
 
 
 def compatible(revision, sha):
-    return revision == STOCK or revision == sha or (revision == LAYOUT and sha == BASE)
+    return revision in (STOCK, sha, 'console-'+sha) or (revision == LAYOUT and sha == BASE)
 
 
 def desired(sha):
+    if (DATA / ('console-'+sha+'.json')).is_file():
+        return 'console-'+sha
     if sha == BASE and (DATA / (BASE+'.json')).exists():
         return LAYOUT
     return sha
@@ -225,9 +245,11 @@ def config_for(revision):
         return b, re.search(rb'<script type="module" crossorigin src="/youzi-ui/v1/([\w.-]+.js)"', b)[1].decode()
     if revision == LAYOUT:
         revision = BASE
-    need(REV.fullmatch(revision), 'Bad deployment ID')
+    sha = revision.removeprefix('console-')
+    need(REV.fullmatch(sha), 'Bad deployment ID')
     meta = read(DATA / (revision+'.json'))
-    validate(meta, revision)
+    validate(meta, sha)
+    need(revision.startswith('console-') == (meta.get('scope')=='console-v1'), 'UI scope mismatch')
     for n, h in meta['files'].items():
         f = PUBLIC / n
         need(not f.is_symlink() and digest(f.read_bytes()) == h, 'Stored resource changed')
@@ -329,12 +351,13 @@ def watch(sha, state):
     if state.get('failed') == candidate:
         log('Candidate quarantined', candidate)
         return
-    if sha != BASE and not (DATA / (sha+'.json')).exists():
+    if candidate == sha and sha != BASE and not (DATA / (sha+'.json')).exists():
         bundle = download(sha)
         if bundle is None:
             log('Awaiting tested UI for', sha, 'on stock UI')
             return
         stage(*bundle)
+        candidate = desired(sha)
     switch(sha, candidate, state)
 
 

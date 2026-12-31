@@ -99,6 +99,37 @@ class Controller(unittest.TestCase):
         ui.control('prepare')
         self.assertEqual(ui.read(ui.STATE)['active'],ui.STOCK)
 
+    def test_console_release_is_version_scoped_and_rolls_back(self):
+        ui.stage(self.m,self.f)
+        ui.control('sync')
+        old = ui.CONF.read_bytes()
+        real = ui.baseline()
+        self.mock(ui,'baseline',lambda:real.replace(b'location ~ / {',b'location ~ ^/(?:keys)/?$ {'))
+        ui.stage(dict(self.m,scope='console-v1'),self.f)
+        self.assertFalse(ui.compatible('console-'+R,S))
+        ui.control('sync')
+        self.assertEqual(ui.read(ui.STATE)['active'],'console-'+R)
+        self.assertTrue(ui.CONF.read_text().startswith(ui.ADMIN_MARK))
+        self.assertIn('admin/users',ui.CONF.read_text())
+        self.assertNotIn('api/v1/',ui.CONF.read_text())
+        self.assertNotIn('admin/.*',ui.CONF.read_text())
+        ui.control('rollback')
+        self.assertEqual(ui.read(ui.STATE)['active'],R)
+        self.assertIn('x0.js',ui.CONF.read_text())
+        self.assertNotIn('admin/users',ui.CONF.read_text())
+        ui.control('resume')
+        self.assertIn('admin/users',ui.CONF.read_text())
+        ui.control('prepare')
+        self.assertNotIn('admin/users',ui.CONF.read_text())
+
+    def test_console_download_selects_correct_candidate(self):
+        old = ui.baseline()
+        self.mock(ui,'baseline',lambda:old.replace(b'location ~ / {',b'location ~ ^/(?:keys)/?$ {'))
+        self.mock(ui,'download',lambda rev:(dict(self.m,scope='console-v1'),self.f))
+        ui.control('sync')
+        self.assertEqual(ui.read(ui.STATE)['active'],'console-'+R)
+        self.assertIn('admin/dashboard',ui.CONF.read_text())
+
     def test_bad_release_and_traversal(self):
         for blob,sha in [(self.blob+b'x',R),(self.blob,S)]:
             with self.assertRaises(ValueError): ui.archive_files(blob,self.m,sha)

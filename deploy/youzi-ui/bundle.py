@@ -52,13 +52,34 @@ def contract(root=ROOT):
     print(f"Verified {len(needed)} critical frontend paths and {len(expected)} backend routes.")
 
 
+# Only the presentation views checked in this overlay can change.
+ADMIN_VIEWS = {
+    'frontend/src/views/admin/AccountsView.vue',
+    'frontend/src/views/admin/AnnouncementsView.vue',
+    'frontend/src/views/admin/AuditLogView.vue',
+    'frontend/src/views/admin/ChannelMonitorView.vue',
+    'frontend/src/views/admin/ChannelsView.vue',
+    'frontend/src/views/admin/DashboardView.vue',
+    'frontend/src/views/admin/GroupsView.vue',
+    'frontend/src/views/admin/PromoCodesView.vue',
+    'frontend/src/views/admin/ProxiesView.vue',
+    'frontend/src/views/admin/RedeemView.vue',
+    'frontend/src/views/admin/SettingsView.vue',
+    'frontend/src/views/admin/SubscriptionsView.vue',
+    'frontend/src/views/admin/UsageView.vue',
+    'frontend/src/views/admin/UsersView.vue',
+    'frontend/src/views/admin/affiliates/AdminAffiliateRecordsTable.vue',
+    'frontend/src/views/admin/orders/AdminPaymentPlansView.vue',
+}
+
+
 def apply():
     need(subprocess.check_output(["git", "status", "--porcelain", "--", "frontend"], cwd=ROOT) == b"",
          "Use a clean checkout")
     subprocess.run(["git", "apply", "--3way", "--index", "deploy/youzi-ui/site.patch"],
                    cwd=ROOT, check=True)
     names = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=ROOT).decode().splitlines()
-    need(names and all(n.startswith("frontend/src/") and not n.startswith((
+    need(names and all(n in ADMIN_VIEWS or n.startswith("frontend/src/") and not n.startswith((
         "frontend/src/api/", "frontend/src/stores/", "frontend/src/router/", "frontend/src/views/admin/"))
         for n in names), "Review changes outside the approved UI scope")
     contract()
@@ -67,6 +88,7 @@ def apply():
 def validate(m, sha):
     need(isinstance(sha, str) and REV.fullmatch(sha) and m.get("revision") == sha
          and m.get("repository") == REPO and m.get("schema") == 1, "Wrong release identity")
+    need(m.get("scope", "user") in ("user", "console-v1"), "Unknown UI scope")
     files = m["files"]
     need(isinstance(files, dict) and 50 <= len(files) <= 2500, "Invalid bundle inventory")
     for n, h in files.items():
@@ -88,6 +110,7 @@ def package(dist, out, sha):
     out.mkdir(exist_ok=True, parents=True)
     archive = out / "assets.tar.gz"
     files = {}
+    admin_css = False
     with tarfile.open(archive, "w:gz", format=tarfile.GNU_FORMAT) as tf:
         for file in sorted((dist / PREFIX.strip("/")).iterdir()):
             need(file.is_file() and not file.is_symlink() and FILENAME.fullmatch(file.name), "Unexpected asset")
@@ -95,9 +118,13 @@ def package(dist, out, sha):
             need(0 < len(data) < 8*1024**2 and not any(p in data for p in (
                 b"local-preview-only", b"demo-only-local", b"YOUZI-DEMO", b"/multi/manage",
                 b"youzi@example.invalid", b"localhost:4180")), "Reject test or oversized file")
+            if file.suffix == '.css' and b'.yz-admin-sidebar' in data and b'.yz-admin-overview' in data:
+                admin_css = True
             files[file.name] = digest(data)
             tf.add(file, arcname=file.name, recursive=False)
-    meta = dict(schema=1, repository=REPO, revision=sha, entry=entries[0],
+    need(admin_css and any(n.startswith('UsersView-') and n.endswith('.js') for n in files),
+         'Missing administration assets')
+    meta = dict(schema=1, repository=REPO, revision=sha, entry=entries[0], scope='console-v1',
                 preload=[v for k, v in links if k == "modulepreload"],
                 styles=[v for k, v in links if k == "stylesheet"],
                 files=files, size=archive.stat().st_size, sha256=digest(archive.read_bytes()))
